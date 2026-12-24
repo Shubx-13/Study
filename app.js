@@ -1332,14 +1332,35 @@
   let whyHoverPreviewActive = false;
   let whySpoilerRaf = 0;
   let whyWakeAudioFn = null;
+  let whyPreloadObs = null;
   const whyBlobCache = new Map();
 
-  function prewarmWhyMedia(src) {
-    if (!src || whyBlobCache.has(src) || !location.protocol.startsWith("http")) return;
+  function prewarmWhyMedia(src, onDone) {
+    if (!src || !location.protocol.startsWith("http") || navigator.connection?.saveData) { onDone?.(); return; }
+    if (whyBlobCache.has(src)) { onDone?.(); return; }
     whyBlobCache.set(src, null);
     fetch(src).then(r => (r.ok ? r.blob() : null)).then(b => {
       if (b) whyBlobCache.set(src, URL.createObjectURL(b));
-    }).catch(() => {});
+      onDone?.();
+    }).catch(() => { onDone?.(); });
+  }
+  function initWhyVideoPreloadObserver() {
+    whyPreloadObs?.disconnect();
+    const tiles = document.querySelectorAll("#view-why .why-vid-tile video");
+    if (!tiles.length) return;
+    if (!("IntersectionObserver" in window)) {
+      tiles.forEach(v => { v.preload = "auto"; });
+      return;
+    }
+    whyPreloadObs = new IntersectionObserver(entries => {
+      for (const ent of entries) {
+        if (!ent.isIntersecting) continue;
+        const vid = ent.target.querySelector("video");
+        if (vid && vid.preload !== "auto") vid.preload = "auto";
+        whyPreloadObs.unobserve(ent.target);
+      }
+    }, { rootMargin: "700px 0px" });
+    document.querySelectorAll("#view-why .why-vid-tile").forEach(t => whyPreloadObs.observe(t));
   }
 
   const WHY_WAVY_VOL = 0.55;      // Calm background music volume
@@ -1447,10 +1468,14 @@
     document.getElementById("why-tap-gate")?.classList.remove("show");
     document.body.classList.remove("why-intro-locked");
     document.body.classList.add("why-unlocked");
-    // Preload video keyframes & pre-warm 1440p Reflection + Dance into RAM so morph & 0:10 seek are instant 60fps!
-    document.querySelectorAll("#view-why .why-vid-tile video").forEach(v => { v.preload = "auto"; });
-    prewarmWhyMedia(WHY_REFLECTION_VIDEO.src);
-    prewarmWhyMedia("assets/why/dance.mp4");
+    // Smart viewport-aware preloading (zero 180MB CDN stampede!) + sequential RAM pre-warm for Reflection -> Dance!
+    initWhyVideoPreloadObserver();
+    setTimeout(() => {
+      if (!document.body.classList.contains("why-active")) return;
+      prewarmWhyMedia(WHY_REFLECTION_VIDEO.src, () => {
+        if (document.body.classList.contains("why-active")) prewarmWhyMedia("assets/why/dance.mp4");
+      });
+    }, 900);
     startSpoilerParticles();
     if (deferAudioIfBlocked) {
       armWhyWakeAudio();
@@ -2227,6 +2252,8 @@
     document.body.classList.add("why-active", "why-intro-locked");
     document.body.classList.remove("why-unlocked");
     window.scrollTo(0, 0);
+    // Preload hero Villa portrait quietly during No Cap so it paints zero-flicker when scrolled!
+    const villaPre = new Image(); villaPre.src = "assets/why/villa.webp";
     // Live campus wallpaper at 2.8x looping!
     const wp = document.getElementById("live-wallpaper-video");
     if (wp) { wp.loop = true; wp.playbackRate = 2.8; wp.play?.().catch(() => {}); }
@@ -2242,6 +2269,7 @@
     cancelWhyWavyTimers();
     stopSpoilerParticles();
     disarmWhyWakeAudio();
+    whyPreloadObs?.disconnect();
     whyIntroLocked = false;
     whyUnlocked = false;
     whyHoverPreviewActive = false;

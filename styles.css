@@ -39,25 +39,31 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
 }
 
-/* ==================== Zero Blue Flash & Orange Selection ==================== */
+/* ==================== Zero Blue Flash, 120Hz Smoothness & Orange Selection ==================== */
 *, *::before, *::after {
   box-sizing: border-box;
-  -webkit-tap-highlight-color: transparent;
+  -webkit-tap-highlight-color: transparent !important;
 }
-html, body { margin: 0; padding: 0; min-height: 100%; }
+html, body {
+  margin: 0; padding: 0; min-height: 100%;
+  touch-action: manipulation;
+  overscroll-behavior-y: contain;
+  -webkit-tap-highlight-color: transparent !important;
+}
 
 ::selection      { color: #fff7f2; background: rgba(232, 106, 51, 0.56); }
 ::-moz-selection { color: #fff7f2; background: rgba(232, 106, 51, 0.56); }
 
-button, a, [role="button"], input, select,
-.node-card, .vol-tile, .today-task, .mob-dock-item, .week-task, .lvl-pill, .pipe-step {
-  -webkit-tap-highlight-color: transparent;
+button, a, [role="button"], [tabindex], input, select, label, summary,
+.node-card, .vol-tile, .today-task, .mob-dock-item, .week-task, .lvl-pill, .pipe-step,
+.why-shot, .why-vid-tile, .why-villa-link, .done-btn, .lvl-chip, .week-pill, .week-mini-row {
+  -webkit-tap-highlight-color: transparent !important;
   touch-action: manipulation;
 }
-:where(button, a, [role="button"], .node-card, .vol-tile, .mob-dock-item, .lvl-pill, .pipe-step):focus:not(:focus-visible) {
+:where(button, a, [role="button"], [tabindex], figure, .node-card, .vol-tile, .mob-dock-item, .lvl-pill, .pipe-step, .why-shot, .why-vid-tile, .why-villa-link):focus:not(:focus-visible) {
   outline: none !important;
 }
-:where(button, .nav-btn, .mob-dock-item, .chip, .vol-badge, .lvl-pill, .wt-check, .node-card, .vol-tile, .pipe-step) {
+:where(button, .nav-btn, .mob-dock-item, .chip, .vol-badge, .lvl-pill, .wt-check, .node-card, .vol-tile, .pipe-step, .why-shot, .why-shot *, .why-vid-tile, .why-vid-tile *, .why-villa-link, .why-villa-col, .why-spoiler-cover, .why-spoiler-taunt, .tt-body, .wt-body, .week-mini-row, .week-pill, .lvl-chip, .done-btn, summary, .footer-signature, .footer-top, .brand, .glass-toggle-pill, .why-float-pill) {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -67,7 +73,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   outline-offset: 3px;
 }
 @media (hover: none), (pointer: coarse) {
-  button:focus, button:focus-visible, a:focus, a:focus-visible { outline: none !important; }
+  button:focus, button:focus-visible, a:focus, a:focus-visible, [tabindex]:focus { outline: none !important; }
+  .why-shot:hover, .why-vid-tile:hover, .why-villa-link:hover .why-villa-frame { transform: none !important; }
 }
 
 body {
@@ -1374,8 +1381,10 @@ body.why-unlocked .scr-draw { stroke-dashoffset: 0; }
   overflow: hidden;
   cursor: pointer;
   background: transparent;
+  contain: layout style paint;
+  transform: translate3d(0, 0, 0);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.30);
-  transition: transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 320ms ease;
+  transition: transform 320ms var(--spring), box-shadow 320ms ease;
 }
 .why-shot:hover { transform: translateY(-4px) scale(1.008); box-shadow: 0 26px 58px rgba(0, 0, 0, 0.44); }
 .why-shot img {
@@ -1434,8 +1443,10 @@ body.why-unlocked .scr-draw { stroke-dashoffset: 0; }
   background: #000;
   border: 0;
   cursor: pointer;
+  contain: layout style paint;
+  transform: translate3d(0, 0, 0);
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.44);
-  transition: transform 300ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 300ms ease;
+  transition: transform 300ms var(--spring), box-shadow 300ms ease;
 }
 .why-vid-tile:hover {
   transform: translateY(-6px) scale(1.022);
