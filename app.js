@@ -9,7 +9,8 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "ipmat_indore_2027_v6";
+  const STORAGE_KEY = "ipmat_indore_2027_v7";
+  const LEGACY_KEY_V6 = "ipmat_indore_2027_v6";
   const LEGACY_KEY_V5 = "ipmat_indore_2027_v5";
   const LEGACY_KEY_V4 = "ipmat_indore_2027_v4";
   const VOLUMES = window.IPMAT_VOLUMES;
@@ -238,7 +239,7 @@
     const masterSchedule = buildMasterSchedule(order, settings, progress);
     const todayDay = masterSchedule.find(d => d.dateKey === realToday);
     return {
-      version: 6,
+      version: 7,
       activeTab: "today",
       selectedWeek: todayDay ? todayDay.weekNum : 1,
       quoteIdx: 0,
@@ -249,17 +250,19 @@
 
   function loadState() {
     try {
-      const raw6 = localStorage.getItem(STORAGE_KEY);
-      const raw5 = !raw6 ? localStorage.getItem(LEGACY_KEY_V5) : null;
-      const raw4 = !raw6 && !raw5 ? localStorage.getItem(LEGACY_KEY_V4) : null;
-      const raw = raw6 || raw5 || raw4;
-      const migrating = !raw6 && Boolean(raw5 || raw4);
+      const raw7 = localStorage.getItem(STORAGE_KEY);
+      const raw6 = !raw7 ? localStorage.getItem(LEGACY_KEY_V6) : null;
+      const raw5 = !raw7 && !raw6 ? localStorage.getItem(LEGACY_KEY_V5) : null;
+      const raw4 = !raw7 && !raw6 && !raw5 ? localStorage.getItem(LEGACY_KEY_V4) : null;
+      const raw = raw7 || raw6 || raw5 || raw4;
+      const migrating = !raw7 && Boolean(raw6 || raw5 || raw4);
+      const migratingOldPreV6 = !raw7 && !raw6 && Boolean(raw5 || raw4);
       if (!raw) return createDefaultState();
       const parsed = JSON.parse(raw);
       const def = createDefaultState();
       const merged = {
         ...def, ...parsed,
-        settings: { ...def.settings, ...(parsed.settings || {}), ...(migrating ? { glassMode: "dynamic" } : {}) },
+        settings: { ...def.settings, ...(parsed.settings || {}), ...(migrating ? { glassMode: "frosted", glassAlpha: 0.34, glassBlur: 12 } : {}) },
         showedUpDates: Array.isArray(parsed.showedUpDates) ? parsed.showedUpDates : []
       };
       const seen = new Set();
@@ -270,9 +273,9 @@
         const oldP = parsed.progress?.[ch.id] || {};
         const defP = def.progress[ch.id];
 
-        // Normalize vidDone (on v4/v5→v6 migration, reset Profit & Loss videos to 0/22 per user confirmation)
+        // Normalize vidDone (on pre-v6 migration, reset Profit & Loss videos to 0/22 per user confirmation)
         let vidDone;
-        if (migrating && ch.id === "profit-loss") {
+        if (migratingOldPreV6 && ch.id === "profit-loss") {
           vidDone = defP.vidDone;
         } else if (Array.isArray(oldP.vidDone) && oldP.vidDone.length === ch.videosTotal) {
           vidDone = oldP.vidDone.map(Boolean);
@@ -318,9 +321,9 @@
         };
       }
 
-      // Always rebuild schedule labels cleanly with v6 atom shape (keeps fixed 1 Jan start!)
+      // Always rebuild schedule labels cleanly with v7 whole-stage shape (keeps fixed 1 Jan start!)
       merged.masterSchedule = buildMasterSchedule(merged.order, merged.settings, merged.progress);
-      merged.version = 6;
+      merged.version = 7;
       return merged;
     } catch {
       return createDefaultState();
@@ -973,19 +976,26 @@
     el.querySelectorAll("[data-open-ch]").forEach(c => c.addEventListener("click", () => openChapter(c.dataset.openCh, "journey")));
   }
 
-  /* -------------------- HISTORY-BACKED CHAPTER WORKSPACE -------------------- */
-  function parseRouteHash() {
-    const raw = (location.hash || "").replace(/^#/, "").trim();
-    if (!raw) return { tab: state.activeTab, chId: null };
-    const [t, c] = raw.split("/");
-    if (VALID_TABS.includes(t)) return { tab: t, chId: c && CHAPTER_MAP.has(c) ? c : null };
+  /* -------------------- CLEAN HISTORY NAVIGATION (ZERO # HASHTAGS IN URL!) -------------------- */
+  const cleanRouteUrl = () => location.pathname + location.search;
+  function parseRouteFromState(histState = history.state) {
+    const rawHash = (location.hash || "").replace(/^#/, "").trim();
+    if (rawHash) {
+      const [t, c] = rawHash.split("/");
+      if (VALID_TABS.includes(t)) return { tab: t, chId: c && CHAPTER_MAP.has(c) ? c : null };
+    }
+    if (histState && VALID_TABS.includes(histState.tab)) {
+      return { tab: histState.tab, chId: histState.chId && CHAPTER_MAP.has(histState.chId) ? histState.chId : null };
+    }
     return { tab: state.activeTab, chId: null };
   }
   function pushRoute(tab, chId = null, replace = false) {
-    const hash = chId ? `#${tab}/${chId}` : `#${tab}`;
-    if (location.hash === hash) return;
-    if (replace) history.replaceState({ tab, chId }, "", hash);
-    else history.pushState({ tab, chId }, "", hash);
+    const cur = history.state;
+    const normCh = chId || null;
+    if (cur && cur.tab === tab && (cur.chId || null) === normCh && !location.hash) return;
+    const nextState = { tab, chId: normCh, appAnchored: true };
+    if (replace) history.replaceState(nextState, "", cleanRouteUrl());
+    else history.pushState(nextState, "", cleanRouteUrl());
   }
   function firstPendingStage(ch) {
     const st = getChapterStats(ch);
@@ -1333,19 +1343,118 @@
   let whySpoilerRaf = 0;
   let whyWakeAudioFn = null;
   let whyPreloadObs = null;
+  let whyIntroPrefetchRunning = false;
+  let whyMusicPreloadPromise = null;
   const whyBlobCache = new Map();
+  const whyBlobInflight = new Map();
 
-  function prewarmWhyMedia(src, onDone) {
-    if (!src || !location.protocol.startsWith("http") || navigator.connection?.saveData) { onDone?.(); return; }
-    if (whyBlobCache.has(src)) { onDone?.(); return; }
-    whyBlobCache.set(src, null);
-    fetch(src).then(r => (r.ok ? r.blob() : null)).then(b => {
-      if (b) whyBlobCache.set(src, URL.createObjectURL(b));
-      onDone?.();
-    }).catch(() => { onDone?.(); });
+  function bindWhyAudioElements() {
+    if (!whyNoCap) whyNoCap = document.getElementById("why-no-cap-audio");
+    if (!whyWavy) whyWavy = document.getElementById("why-wavy-audio");
+  }
+  function prewarmWhyMedia(src, onDone, highPriority = false) {
+    if (!src || !location.protocol.startsWith("http") || navigator.connection?.saveData) { onDone?.(null); return; }
+    if (whyBlobCache.has(src)) { onDone?.(whyBlobCache.get(src)); return; }
+    if (whyBlobInflight.has(src)) { whyBlobInflight.get(src).then(onDone); return; }
+    const p = fetch(src, highPriority ? { priority: "high" } : undefined)
+      .then(r => (r.ok ? r.blob() : null))
+      .then(b => {
+        const url = b ? URL.createObjectURL(b) : null;
+        if (url) whyBlobCache.set(src, url);
+        whyBlobInflight.delete(src);
+        onDone?.(url);
+        return url;
+      })
+      .catch(() => { whyBlobInflight.delete(src); onDone?.(null); return null; });
+    whyBlobInflight.set(src, p);
+  }
+  function preloadWhyMusic(onNoCapReady) {
+    bindWhyAudioElements();
+    if (!whyMusicPreloadPromise) {
+      whyMusicPreloadPromise = new Promise(resolve => {
+        prewarmWhyMedia("assets/why/no-cap.mp3", url => {
+          bindWhyAudioElements();
+          if (whyNoCap && url && whyNoCap.paused && !whyNoCap.src.startsWith("blob:")) {
+            whyNoCap.src = url;
+            whyNoCap.load();
+          } else if (whyNoCap && !whyNoCap.getAttribute("src")) {
+            whyNoCap.src = "assets/why/no-cap.mp3";
+          }
+          resolve(url);
+          prewarmWhyMedia("assets/why/wavy.mp3", wUrl => {
+            bindWhyAudioElements();
+            if (whyWavy && wUrl && whyWavy.paused && !whyWavy.src.startsWith("blob:")) {
+              whyWavy.src = wUrl;
+              whyWavy.load();
+            } else if (whyWavy && !whyWavy.getAttribute("src")) {
+              whyWavy.src = "assets/why/wavy.mp3";
+            }
+          });
+        }, true);
+      });
+    }
+    if (typeof onNoCapReady === "function") whyMusicPreloadPromise.then(() => onNoCapReady());
+    return whyMusicPreloadPromise;
+  }
+  function attachCachedWhyAssets() {
+    // Upgrade inline images & tiles to already-cached in-memory blobs seamlessly (zero re-download / 0ms seek)!
+    document.querySelectorAll("#view-why img").forEach(img => {
+      const raw = img.getAttribute("src");
+      const blob = raw && whyBlobCache.get(raw);
+      if (img.loading === "lazy") img.loading = "eager";
+      if (blob && img.src !== blob) { img.src = blob; img.decode?.().catch(() => {}); }
+    });
+    document.querySelectorAll("#view-why .why-vid-tile").forEach(tile => {
+      if (tile.dataset.hasPlayed === "1" || tile.classList.contains("is-hover-playing")) return;
+      const vid = tile.querySelector("video");
+      if (!vid) return;
+      const fullAttr = vid.getAttribute("src") || "";
+      const [base, frag] = fullAttr.split("#");
+      const blob = whyBlobCache.get(base);
+      if (blob && !vid.src.startsWith("blob:")) {
+        vid.preload = "auto";
+        vid.src = frag ? `${blob}#${frag}` : blob;
+      } else if (whyUnlocked && vid.preload === "none") {
+        vid.preload = "metadata";
+      }
+    });
+    if (whyWavy && whyWavy.paused && whyBlobCache.get("assets/why/wavy.mp3") && !whyWavy.src.startsWith("blob:")) {
+      whyWavy.src = whyBlobCache.get("assets/why/wavy.mp3");
+    }
+  }
+  function prefetchAllWhyDuringIntro() {
+    if (whyIntroPrefetchRunning || !location.protocol.startsWith("http") || navigator.connection?.saveData) return;
+    whyIntroPrefetchRunning = true;
+    // Download ALL images -> Wavy -> lighter videos & Reflection -> remaining videos in 3 workers during the 16s No Cap song!
+    const assetsQueue = [
+      ...WHY_ALL_PHOTOS.map(p => p.src),
+      "assets/why/wavy.mp3",
+      "assets/why/ap-50million.mp4",
+      "assets/why/real-strength.mp4",
+      WHY_REFLECTION_VIDEO.src,
+      "assets/why/dance.mp4",
+      "assets/why/swapna.mp4",
+      "assets/why/win.mp4",
+      "assets/why/1-vs-1lac.mp4"
+    ].filter((u, idx, arr) => arr.indexOf(u) === idx);
+
+    let qi = 0;
+    const next = () => {
+      if (qi >= assetsQueue.length) return;
+      const src = assetsQueue[qi++];
+      prewarmWhyMedia(src, url => {
+        if (url && /\.(webp|jpe?g|png)$/i.test(src)) {
+          const im = new Image(); im.src = url; im.decode?.().catch(() => {});
+        }
+        if (whyUnlocked) attachCachedWhyAssets();
+        next();
+      });
+    };
+    for (let w = 0; w < 3; w++) next();
   }
   function initWhyVideoPreloadObserver() {
     whyPreloadObs?.disconnect();
+    attachCachedWhyAssets();
     const tiles = document.querySelectorAll("#view-why .why-vid-tile video");
     if (!tiles.length) return;
     if (!("IntersectionObserver" in window)) {
@@ -1468,14 +1577,9 @@
     document.getElementById("why-tap-gate")?.classList.remove("show");
     document.body.classList.remove("why-intro-locked");
     document.body.classList.add("why-unlocked");
-    // Smart viewport-aware preloading (zero 180MB CDN stampede!) + sequential RAM pre-warm for Reflection -> Dance!
+    // Attach everything already cached during the 16s No Cap song + continue any remaining downloads cleanly!
+    prefetchAllWhyDuringIntro();
     initWhyVideoPreloadObserver();
-    setTimeout(() => {
-      if (!document.body.classList.contains("why-active")) return;
-      prewarmWhyMedia(WHY_REFLECTION_VIDEO.src, () => {
-        if (document.body.classList.contains("why-active")) prewarmWhyMedia("assets/why/dance.mp4");
-      });
-    }, 900);
     startSpoilerParticles();
     if (deferAudioIfBlocked) {
       armWhyWakeAudio();
@@ -1493,18 +1597,31 @@
     const gate = document.getElementById("why-tap-gate");
     gate?.classList.remove("show");
     clearTimeout(whyDelayTimer); clearTimeout(whyFallbackTimer);
+    whyDelayTimer = 0;
+    bindWhyAudioElements();
     if (!whyNoCap) return;
+    const cachedNoCap = whyBlobCache.get("assets/why/no-cap.mp3");
+    if (cachedNoCap && whyNoCap.src !== cachedNoCap) {
+      whyNoCap.src = cachedNoCap;
+      whyNoCap.load();
+    } else if (!whyNoCap.getAttribute("src")) {
+      whyNoCap.src = "assets/why/no-cap.mp3";
+    }
     whyNoCap.currentTime = 0;
-    whyNoCap.volume = 0.90;
     whyNoCap.loop = false;
     const runPlay = () => {
+      whyDelayTimer = 0;
       if (!document.body.classList.contains("why-active")) return;
+      whyNoCap.currentTime = 0;
+      whyNoCap.volume = 0.90;
       const p = whyNoCap.play();
       if (p && typeof p.then === "function") {
         p.then(() => {
+          // If No Cap is already in RAM blob, kick off 16s photo/video prefetch cleanly; otherwise 'playing' event starts it!
+          if (whyBlobCache.has("assets/why/no-cap.mp3")) prefetchAllWhyDuringIntro();
           whyFallbackTimer = setTimeout(() => {
             if (whyIntroLocked) unlockWhyMain(true);
-          }, 19000);
+          }, 22000);
         }).catch(() => {
           // On F5 reload, Chromium blocks unmuted audio — NEVER strand user on blank wallpaper! Show vision board right away.
           if (fromRefresh) unlockWhyMain(false, true);
@@ -1512,8 +1629,22 @@
         });
       }
     };
-    if (fromRefresh) runPlay();
-    else whyDelayTimer = setTimeout(runPlay, 320);
+    if (fromRefresh) {
+      runPlay();
+    } else {
+      // Bless <audio> synchronously inside user gesture so the 320ms settle works on mobile/Safari too!
+      whyNoCap.volume = 0;
+      whyDelayTimer = setTimeout(runPlay, 320);
+      const bless = whyNoCap.play();
+      if (bless && typeof bless.then === "function") {
+        bless.then(() => {
+          if (whyDelayTimer && whyIntroLocked && document.body.classList.contains("why-active")) {
+            whyNoCap.pause();
+            whyNoCap.currentTime = 0;
+          }
+        }).catch(() => {});
+      }
+    }
   }
   function stopSpoilerParticles() {
     cancelAnimationFrame(whySpoilerRaf);
@@ -1752,7 +1883,7 @@
         <div class="why-spoiler-taunt"><span>DON'T</span><span>CLICK</span></div>
       </div>` : "";
     return `<div class="why-vid-tile ${v.ratio === "landscape" ? "is-landscape" : "is-portrait"} ${v.spoiler ? "is-spoiler-locked" : ""}" data-vid-id="${v.id}" data-open-vid-idx="${allIdx}" data-has-spoiler="${v.spoiler ? "1" : ""}" role="button" tabindex="0">
-      <video src="${v.src}${frag}" preload="metadata" muted loop playsinline data-start="${v.start ?? ""}" data-end="${v.end ?? ""}" data-poster-t="${v.posterT ?? 0.5}"></video>
+      <video src="${v.src}${frag}" preload="none" muted loop playsinline data-start="${v.start ?? ""}" data-end="${v.end ?? ""}" data-poster-t="${v.posterT ?? 0.5}"></video>
       <div class="why-play-glyph"><span class="why-play-circle">▶</span></div>
       ${spoilerHtml}
       <div class="why-tile-scrub" aria-label="Video quick controls">
@@ -1769,9 +1900,6 @@
     const el = document.getElementById("view-why");
 
     el.innerHTML = `
-      <audio id="why-no-cap-audio" src="assets/why/no-cap.mp3" preload="auto"></audio>
-      <audio id="why-wavy-audio" src="assets/why/wavy.mp3" preload="auto" loop></audio>
-
       <!-- Minimal corner pills shown ONLY after intro unlocks (press F for fullscreen, Esc to exit) -->
       <div class="why-float-bar">
         <button class="why-float-pill" id="why-back-today" type="button">← Today</button>
@@ -1919,10 +2047,20 @@
         <button class="why-modal-nav next" type="button" id="why-spot-next" aria-label="Next video">›</button>
       </div>`;
 
-    whyNoCap = el.querySelector("#why-no-cap-audio");
-    whyWavy = el.querySelector("#why-wavy-audio");
+    bindWhyAudioElements();
     whySpotVid = el.querySelector("#why-spotlight-video");
 
+    whyNoCap.addEventListener("playing", () => {
+      if (whyNoCap.volume <= 0.05) return;
+      // Wait for first audible frame so 7 videos & photos NEVER steal bandwidth from No Cap startup!
+      prefetchAllWhyDuringIntro();
+      clearTimeout(whyFallbackTimer);
+      if (whyIntroLocked) {
+        whyFallbackTimer = setTimeout(() => {
+          if (whyIntroLocked) unlockWhyMain(true);
+        }, 18500);
+      }
+    });
     whyNoCap.addEventListener("ended", () => unlockWhyMain(true));
     whyNoCap.addEventListener("error", () => {
       if (whyIntroLocked) whyFallbackTimer = setTimeout(() => unlockWhyMain(true), 2000);
@@ -2285,8 +2423,42 @@
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   }
 
-  /* -------------------- NAV, HISTORY & MOBILE DOCK -------------------- */
+  /* -------------------- DYNAMIC STAGED PAGE LOADING + NAV + MOBILE DOCK -------------------- */
   let syncDock = () => {};
+  let hydrateTimer = 0;
+  const TAB_RENDERERS = {
+    today: renderToday,
+    dashboard: renderDashboard,
+    journey: renderJourney,
+    chapters: renderChapters,
+    weekly: renderWeekly
+  };
+  const renderedTabs = new Set();
+
+  function ensureTabRendered(tab) {
+    if (!TAB_RENDERERS[tab] || renderedTabs.has(tab)) return;
+    TAB_RENDERERS[tab]();
+    renderedTabs.add(tab);
+  }
+  function scheduleStagedTabHydration() {
+    clearTimeout(hydrateTimer);
+    const pending = Object.keys(TAB_RENDERERS).filter(t => !renderedTabs.has(t));
+    if (!pending.length) return;
+    const step = () => {
+      const next = pending.shift();
+      if (!next) return;
+      ensureTabRendered(next);
+      if (pending.length) queueNext();
+    };
+    const queueNext = () => {
+      if (typeof requestIdleCallback === "function") {
+        hydrateTimer = requestIdleCallback(() => step(), { timeout: 220 });
+      } else {
+        hydrateTimer = setTimeout(step, 45);
+      }
+    };
+    queueNext();
+  }
   function switchTab(tab, opts = {}) {
     if (!VALID_TABS.includes(tab)) tab = "today";
     if (whyIntroLocked && tab !== "why" && !opts.fromHistory) {
@@ -2300,22 +2472,43 @@
     syncDock(tab);
     if (!opts.fromHistory) pushRoute(tab, null, Boolean(opts.replace));
     if (tab === "why") { enterWhy({ fromInit: Boolean(opts.fromInit) }); return; }
+    ensureTabRendered(tab);
     if (opts.scrollTop !== false) window.scrollTo(0, 0);
   }
-  function renderAllViews() { renderToday(); renderDashboard(); renderJourney(); renderChapters(); renderWeekly(); }
+  function renderAllViews() {
+    renderedTabs.clear();
+    if (TAB_RENDERERS[state.activeTab]) ensureTabRendered(state.activeTab);
+    scheduleStagedTabHydration();
+  }
   function renderAll() {
+    const active = TAB_RENDERERS[state.activeTab] ? state.activeTab : "today";
     document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === state.activeTab));
     document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${state.activeTab}`));
-    renderAllViews(); syncDock(state.activeTab);
+    // Staged boot priority: 1) Dashboard -> 2) Today -> 3) Music (No Cap first, then Wavy) -> 4) Journey, Chapters, Weekly
+    renderedTabs.clear();
+    ensureTabRendered("dashboard");
+    ensureTabRendered("today");
+    if (active !== "dashboard" && active !== "today" && active !== "why") ensureTabRendered(active);
+    syncDock(state.activeTab);
+    requestAnimationFrame(() => {
+      let hydrated = false;
+      const runRest = () => {
+        if (hydrated) return;
+        hydrated = true;
+        scheduleStagedTabHydration();
+      };
+      preloadWhyMusic(runRest);
+      setTimeout(runRest, 350);
+    });
   }
 
-  window.addEventListener("popstate", () => {
+  window.addEventListener("popstate", e => {
     if (whyIntroLocked && document.body.classList.contains("why-active")) {
-      history.pushState({ tab: "why", chId: null, appAnchored: true }, "", "#why");
+      history.pushState({ tab: "why", chId: null, appAnchored: true }, "", cleanRouteUrl());
       showToast("Just wait till the No Cap intro gets over — then only you can go back ♥");
       return;
     }
-    const r = parseRouteHash();
+    const r = parseRouteFromState(e.state);
     if (r.chId) openChapter(r.chId, r.tab, null, { fromHistory: true });
     else switchTab(r.tab || "today", { fromHistory: true, scrollTop: false });
   });
@@ -2433,23 +2626,23 @@
   });
   setInterval(() => { if (state.settings.glassMode === "dynamic") applyGlassVars(); }, 60000);
 
-  const initRoute = parseRouteHash();
+  const initRoute = parseRouteFromState();
   state.activeTab = initRoute.tab;
   applyGlassVars(); renderAll();
   if (initRoute.chId) {
-    history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", "#today");
-    pushRoute(initRoute.tab, null, false);
+    history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
+    if (initRoute.tab !== "today") pushRoute(initRoute.tab, null, false);
     openChapter(initRoute.chId, initRoute.tab);
   } else if (initRoute.tab === "why") {
-    // Anchor #today beneath #why so Browser Back ALWAYS returns to Today instead of escaping to New Tab!
-    history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", "#today");
-    history.pushState({ tab: "why", chId: null, appAnchored: true }, "", "#why");
+    // Anchor Today beneath Why cleanly in history.state (ZERO #why hashtag in URL!)
+    history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
+    history.pushState({ tab: "why", chId: null, appAnchored: true }, "", cleanRouteUrl());
     enterWhy({ fromInit: true });
   } else if (initRoute.tab !== "today") {
-    history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", "#today");
+    history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
     pushRoute(initRoute.tab, null, false);
   } else {
-    history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", "#today");
+    history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
   }
   document.documentElement.classList.remove("pre-why");
   updateClock();

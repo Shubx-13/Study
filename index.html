@@ -5,16 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#140d10" />
   <title>IIM Indore 2027 — Revision Cycle</title>
-  <link rel="icon" type="image/png" href="assets/favicon.png" />
-  <link rel="apple-touch-icon" href="assets/favicon.png" />
+  <link rel="icon" type="image/x-icon" href="favicon.ico?v=why18" />
+  <link rel="shortcut icon" type="image/x-icon" href="favicon.ico?v=why18" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon.png?v=why18" />
+  <link rel="icon" type="image/png" sizes="128x128" href="assets/favicon.png?v=why18" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/favicon.png?v=why18" />
   <link rel="preload" as="image" href="assets/iim-indore-wallpaper.webp" fetchpriority="high" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Newsreader:ital,opsz,wght@0,6..72,400..500;1,6..72,400..500&display=swap" rel="stylesheet" />
-  <script>if (location.hash.startsWith("#why")) document.documentElement.classList.add("pre-why");</script>
-  <link rel="stylesheet" href="styles.css?v=why17" />
+  <script>if (location.hash.startsWith("#why") || (history.state && history.state.tab === "why")) document.documentElement.classList.add("pre-why");</script>
+  <link rel="stylesheet" href="styles.css?v=why18" />
 </head>
-<body data-mood="balanced">
+<body data-mood="balanced" data-glass="frosted">
   <!-- Single Lightweight Always-Live IIM Indore Wallpaper -->
   <div class="wallpaper-layer" aria-hidden="true">
     <img class="wallpaper-poster" src="assets/iim-indore-wallpaper.webp" alt="" />
@@ -70,7 +73,7 @@
       <div style="display:flex;align-items:center;gap:7px;flex-shrink:0;">
         <button class="glass-toggle-pill" id="btn-glass-mode" title="Switch glass theme (Dynamic / Glass / Transparent / Frosted / My Fav)" aria-label="Glass transparency">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-          <span id="glass-mode-lbl">Glass</span>
+          <span id="glass-mode-lbl">Frosted</span>
         </button>
         <div class="header-countdown tabular" id="header-countdown" title="Days remaining until 1 April 2027">
           <span class="dot-live"></span>
@@ -151,9 +154,13 @@
     </div>
   </nav>
 
+  <!-- Persistent pre-warmed Why audio elements (loaded right after Dashboard + Today) -->
+  <audio id="why-no-cap-audio" preload="auto"></audio>
+  <audio id="why-wavy-audio" preload="auto" loop></audio>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="data.js?v=why17"></script>
-  <script src="app.js?v=why17"></script>
+  <script src="data.js?v=why18"></script>
+  <script src="app.js?v=why18"></script>
 </body>
 </html>

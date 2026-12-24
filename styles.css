@@ -20,15 +20,15 @@
   --text-secondary: rgba(255, 246, 236, 0.84);
   --text-tertiary: rgba(255, 242, 226, 0.60);
 
-  --glass-alpha: 0.18;
+  --glass-alpha: 0.34;
   --glass-bg: rgba(16, 10, 14, var(--glass-alpha));
   --glass-border: rgba(255, 242, 226, 0.30);
   --glass-border-strong: rgba(255, 232, 200, 0.54);
   --specular: inset 0 1px 0 rgba(255, 252, 246, 0.40), inset 0 -1px 0 rgba(0, 0, 0, 0.12);
   --shadow-glass: 0 12px 30px rgba(8, 4, 6, 0.22), 0 2px 6px rgba(8, 4, 6, 0.12);
 
-  --scrim-alpha: 0.16;
-  --blur-px: 6px;
+  --scrim-alpha: 0.20;
+  --blur-px: 12px;
 
   --radius-xl: 26px;
   --radius-lg: 20px;

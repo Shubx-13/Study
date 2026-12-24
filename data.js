@@ -22,9 +22,9 @@ window.IPMAT_CONFIG = {
     abAvgAttempts: 1.5,     // Balanced planning avg
     eugMinPerLevel: 45,     // Single attempt planning estimate
     includeEstNotes: true,  // Include provisional 30 pg/new chapter
-    glassMode: "dynamic",   // "dynamic" | "raw" | "clear" | "frosted" | "fav"
-    glassAlpha: 0.15,       // Campus-first crystal glass default
-    glassBlur: 5,           // px — lightweight 60fps blur
+    glassMode: "frosted",   // "dynamic" | "raw" | "clear" | "frosted" | "fav"
+    glassAlpha: 0.34,       // Frosted default (matches initial pre-JS CSS paint)
+    glassBlur: 12,          // px — frosted glass blur
     favAlpha: 0.35,         // User's favorite customizable preset (35% · 0px)
     favBlur: 0,
     confetti: true
