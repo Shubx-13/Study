@@ -1368,6 +1368,35 @@
       .catch(() => { whyBlobInflight.delete(src); onDone?.(null); return null; });
     whyBlobInflight.set(src, p);
   }
+  function ensureLiveWallpaperPlaying() {
+    const wp = document.getElementById("live-wallpaper-video");
+    if (!wp) return;
+    wp.defaultMuted = true;
+    wp.muted = true;
+    wp.loop = true;
+    wp.playsInline = true;
+    wp.preload = "auto";
+    wp.playbackRate = document.body.classList.contains("why-active") ? 2.8 : 1.0;
+    if (wp.paused) wp.play?.().catch(() => {});
+  }
+  function initLiveWallpaper() {
+    const wp = document.getElementById("live-wallpaper-video");
+    if (!wp) return;
+    ensureLiveWallpaperPlaying();
+    wp.addEventListener("loadeddata", ensureLiveWallpaperPlaying);
+    wp.addEventListener("canplay", ensureLiveWallpaperPlaying);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) ensureLiveWallpaperPlaying(); });
+    window.addEventListener("pageshow", ensureLiveWallpaperPlaying);
+    const wakeWp = () => {
+      ensureLiveWallpaperPlaying();
+      if (!wp.paused) {
+        document.removeEventListener("pointerdown", wakeWp, true);
+        document.removeEventListener("touchstart", wakeWp, true);
+      }
+    };
+    document.addEventListener("pointerdown", wakeWp, { capture: true, passive: true });
+    document.addEventListener("touchstart", wakeWp, { capture: true, passive: true });
+  }
   function preloadWhyMusic(onNoCapReady) {
     bindWhyAudioElements();
     if (!whyMusicPreloadPromise) {
@@ -1381,13 +1410,16 @@
             whyNoCap.src = "assets/why/no-cap.mp3";
           }
           resolve(url);
+          // Immediately assign direct path so Wavy streams in ms even before its full blob completes!
+          if (whyWavy && !whyWavy.getAttribute("src")) {
+            whyWavy.src = "assets/why/wavy.mp3";
+            whyWavy.load();
+          }
           prewarmWhyMedia("assets/why/wavy.mp3", wUrl => {
             bindWhyAudioElements();
             if (whyWavy && wUrl && whyWavy.paused && !whyWavy.src.startsWith("blob:")) {
               whyWavy.src = wUrl;
               whyWavy.load();
-            } else if (whyWavy && !whyWavy.getAttribute("src")) {
-              whyWavy.src = "assets/why/wavy.mp3";
             }
           });
         }, true);
@@ -1396,8 +1428,15 @@
     if (typeof onNoCapReady === "function") whyMusicPreloadPromise.then(() => onNoCapReady());
     return whyMusicPreloadPromise;
   }
+  function prewarmVideoHead(src, maxBytes = 1572864, onDone) {
+    if (!src || !location.protocol.startsWith("http") || navigator.connection?.saveData) { onDone?.(); return; }
+    fetch(src, { headers: { Range: `bytes=0-${maxBytes - 1}` } })
+      .then(r => (r.ok || r.status === 206) ? r.arrayBuffer() : null)
+      .catch(() => null)
+      .finally(() => onDone?.());
+  }
   function attachCachedWhyAssets() {
-    // Upgrade inline images & tiles to already-cached in-memory blobs seamlessly (zero re-download / 0ms seek)!
+    // Upgrade inline images, crisp WebP video posters & lightweight videos to instant in-RAM blobs!
     document.querySelectorAll("#view-why img").forEach(img => {
       const raw = img.getAttribute("src");
       const blob = raw && whyBlobCache.get(raw);
@@ -1408,6 +1447,9 @@
       if (tile.dataset.hasPlayed === "1" || tile.classList.contains("is-hover-playing")) return;
       const vid = tile.querySelector("video");
       if (!vid) return;
+      const rawPoster = vid.getAttribute("poster");
+      const posterBlob = rawPoster && whyBlobCache.get(rawPoster);
+      if (posterBlob && vid.poster !== posterBlob) vid.poster = posterBlob;
       const fullAttr = vid.getAttribute("src") || "";
       const [base, frag] = fullAttr.split("#");
       const blob = whyBlobCache.get(base);
@@ -1415,6 +1457,7 @@
         vid.preload = "auto";
         vid.src = frag ? `${blob}#${frag}` : blob;
       } else if (whyUnlocked && vid.preload === "none") {
+        // Keep large faststart videos on lightweight metadata (never compete with 142MB double downloads!)
         vid.preload = "metadata";
       }
     });
@@ -1425,30 +1468,35 @@
   function prefetchAllWhyDuringIntro() {
     if (whyIntroPrefetchRunning || !location.protocol.startsWith("http") || navigator.connection?.saveData) return;
     whyIntroPrefetchRunning = true;
-    // Download ALL images -> Wavy -> lighter videos & Reflection -> remaining videos in 3 workers during the 16s No Cap song!
-    const assetsQueue = [
-      ...WHY_ALL_PHOTOS.map(p => p.src),
-      "assets/why/wavy.mp3",
-      "assets/why/ap-50million.mp4",
-      "assets/why/real-strength.mp4",
-      WHY_REFLECTION_VIDEO.src,
-      "assets/why/dance.mp4",
-      "assets/why/swapna.mp4",
-      "assets/why/win.mp4",
-      "assets/why/1-vs-1lac.mp4"
-    ].filter((u, idx, arr) => arr.indexOf(u) === idx);
-
+    // Fast 16s Queue: ALL 10 photos (~1.7MB) + ALL 6 WebP posters (~473KB) + Wavy + lightweight clips + 1.5MB Range heads of large videos!
+    const thumbUrls = WHY_ALL_VIDEOS.map(v => v.thumb).filter(Boolean);
+    const smallVidUrls = ["assets/why/ap-50million.mp4", "assets/why/real-strength.mp4"];
+    const headVidUrls = [WHY_REFLECTION_VIDEO.src, "assets/why/1-vs-1lac.mp4", "assets/why/win.mp4", "assets/why/swapna.mp4", "assets/why/dance.mp4"];
+    const jobs = [
+      ...WHY_ALL_PHOTOS.map(p => ({ kind: "blob", src: p.src })),
+      ...thumbUrls.map(src => ({ kind: "blob", src })),
+      { kind: "blob", src: "assets/why/wavy.mp3" },
+      ...smallVidUrls.map(src => ({ kind: "blob", src })),
+      ...headVidUrls.map(src => ({ kind: "head", src, bytes: src.endsWith(".webm") ? 2097152 : 1572864 }))
+    ];
     let qi = 0;
     const next = () => {
-      if (qi >= assetsQueue.length) return;
-      const src = assetsQueue[qi++];
-      prewarmWhyMedia(src, url => {
-        if (url && /\.(webp|jpe?g|png)$/i.test(src)) {
-          const im = new Image(); im.src = url; im.decode?.().catch(() => {});
-        }
-        if (whyUnlocked) attachCachedWhyAssets();
-        next();
-      });
+      if (qi >= jobs.length) return;
+      const job = jobs[qi++];
+      if (job.kind === "blob") {
+        prewarmWhyMedia(job.src, url => {
+          if (url && /\.(webp|jpe?g|png)$/i.test(job.src)) {
+            const im = new Image(); im.src = url; im.decode?.().catch(() => {});
+          }
+          if (whyUnlocked) attachCachedWhyAssets();
+          next();
+        });
+      } else {
+        prewarmVideoHead(job.src, job.bytes, () => {
+          if (whyUnlocked) attachCachedWhyAssets();
+          next();
+        });
+      }
     };
     for (let w = 0; w < 3; w++) next();
   }
@@ -1458,14 +1506,14 @@
     const tiles = document.querySelectorAll("#view-why .why-vid-tile video");
     if (!tiles.length) return;
     if (!("IntersectionObserver" in window)) {
-      tiles.forEach(v => { v.preload = "auto"; });
+      tiles.forEach(v => { if (v.preload === "none") v.preload = "metadata"; });
       return;
     }
     whyPreloadObs = new IntersectionObserver(entries => {
       for (const ent of entries) {
         if (!ent.isIntersecting) continue;
         const vid = ent.target.querySelector("video");
-        if (vid && vid.preload !== "auto") vid.preload = "auto";
+        if (vid && vid.preload === "none") vid.preload = vid.src.startsWith("blob:") ? "auto" : "metadata";
         whyPreloadObs.unobserve(ent.target);
       }
     }, { rootMargin: "700px 0px" });
@@ -1473,7 +1521,7 @@
   }
 
   const WHY_WAVY_VOL = 0.55;      // Calm background music volume
-  const WHY_BUFFER_MS = 6000;     // 6s buffer zone while moving between videos — zero awkward music bursts!
+  const WHY_BUFFER_MS = 1800;     // Crisp 1.8s buffer between videos (no 6s dead silence!)
 
   // Exact gallery order matching the board (important images placed RIGHT!)
   const WHY_ALL_PHOTOS = [
@@ -1490,19 +1538,19 @@
   ];
 
   const WHY_MOTIV_VIDEOS = [
-    { id: "1vs1", src: "assets/why/1-vs-1lac.mp4", ratio: "portrait", posterT: 0.6 },
-    { id: "real", src: "assets/why/real-strength.mp4", ratio: "portrait", posterT: 0.6 },
-    { id: "win",  src: "assets/why/win.mp4", ratio: "portrait", posterT: 0.6 }
+    { id: "1vs1", src: "assets/why/1-vs-1lac.mp4", thumb: "assets/why/thumbs/1-vs-1lac.webp", ratio: "portrait", posterT: 0.6 },
+    { id: "real", src: "assets/why/real-strength.mp4", thumb: "assets/why/thumbs/real-strength.webp", ratio: "portrait", posterT: 0.6 },
+    { id: "win",  src: "assets/why/win.mp4", thumb: "assets/why/thumbs/win.webp", ratio: "portrait", posterT: 0.6 }
   ];
   // Reflection opens in Full-Zoomed Morph Spotlight (94vw/91vh with thin blurred edge) & strict 0:10 -> 1:10 clip!
   const WHY_REFLECTION_VIDEO = {
-    id: "reflection", src: "assets/why/reflection-1440p.webm",
+    id: "reflection", src: "assets/why/reflection-1440p.webm", thumb: "assets/why/thumbs/reflection.webp",
     ratio: "landscape", posterT: 12, start: 10, end: 70, fullMorph: true
   };
   // Clean balanced 3-reel arc below Reflection: Swapna -> AP 50 Million (lion frame!) -> Dance (DON'T CLICK 2x full-morph spoiler!)
   const WHY_SELF_PORTRAIT_VIDEOS = [
-    { id: "swapna", src: "assets/why/swapna.mp4", ratio: "portrait", posterT: 0.8 },
-    { id: "ap50m",  src: "assets/why/ap-50million.mp4", ratio: "portrait", posterT: 7.0 },
+    { id: "swapna", src: "assets/why/swapna.mp4", thumb: "assets/why/thumbs/swapna.webp", ratio: "portrait", posterT: 0.8 },
+    { id: "ap50m",  src: "assets/why/ap-50million.mp4", thumb: "assets/why/thumbs/ap-50million.webp", ratio: "portrait", posterT: 7.0 },
     { id: "dance",  src: "assets/why/dance.mp4", ratio: "portrait", posterT: 1.0, spoiler: true, fullMorph: true, noGhost: true }
   ];
   const WHY_ALL_VIDEOS = [...WHY_MOTIV_VIDEOS, WHY_REFLECTION_VIDEO, ...WHY_SELF_PORTRAIT_VIDEOS];
@@ -1526,17 +1574,21 @@
     if (whyWavy && !whyWavy.paused) whyWavy.pause();
   }
   function fadeInWhyWavy() {
+    bindWhyAudioElements();
     if (!whyWavy || !whyUnlocked || whyMuted || !document.body.classList.contains("why-active") || whyAnyVideoPlaying()) return;
     if (document.getElementById("why-spotlight")?.classList.contains("open")) return;
+    if (!whyWavy.getAttribute("src")) {
+      whyWavy.src = whyBlobCache.get("assets/why/wavy.mp3") || "assets/why/wavy.mp3";
+    }
     clearInterval(whyWavyFadeTimer);
     whyWavy.loop = true;
-    whyWavy.volume = 0.05;
+    whyWavy.volume = 0.26;
     whyWavy.play().then(() => {
       whyWavyFadeTimer = setInterval(() => {
         if (!whyWavy || whyWavy.paused || whyMuted || whyAnyVideoPlaying()) { clearInterval(whyWavyFadeTimer); return; }
-        whyWavy.volume = Math.min(WHY_WAVY_VOL, whyWavy.volume + 0.05);
+        whyWavy.volume = Math.min(WHY_WAVY_VOL, whyWavy.volume + 0.06);
         if (whyWavy.volume >= WHY_WAVY_VOL - 0.005) { whyWavy.volume = WHY_WAVY_VOL; clearInterval(whyWavyFadeTimer); }
-      }, 90);
+      }, 40);
     }).catch(() => {});
   }
   function scheduleWhyWavyAfterBuffer(immediate = false) {
@@ -1691,13 +1743,29 @@
     };
     whySpoilerRaf = requestAnimationFrame(tick);
   }
-  function paintGhostCanvas(vid, canvas) {
+  function paintGhostCanvas(vid, canvas, posterSrc = null) {
     try {
-      if (!canvas || !vid || !vid.videoWidth || !vid.videoHeight) return false;
-      canvas.width = vid.videoWidth;
-      canvas.height = vid.videoHeight;
-      canvas.getContext("2d").drawImage(vid, 0, 0, canvas.width, canvas.height);
-      return true;
+      if (!canvas) return false;
+      if (vid && vid.videoWidth && vid.videoHeight && vid.readyState >= 2) {
+        canvas.width = vid.videoWidth;
+        canvas.height = vid.videoHeight;
+        canvas.getContext("2d").drawImage(vid, 0, 0, canvas.width, canvas.height);
+        return true;
+      }
+      if (posterSrc) {
+        const pImg = new Image();
+        pImg.onload = () => {
+          try {
+            if (!canvas.classList.contains("show")) return;
+            canvas.width = pImg.naturalWidth || 720;
+            canvas.height = pImg.naturalHeight || 1280;
+            canvas.getContext("2d").drawImage(pImg, 0, 0, canvas.width, canvas.height);
+          } catch {}
+        };
+        pImg.src = whyBlobCache.get(posterSrc) || posterSrc;
+        return true;
+      }
+      return false;
     } catch { return false; }
   }
   function renderWhyLightbox(idx) {
@@ -1706,7 +1774,7 @@
     const m = document.getElementById("why-img-modal");
     if (!m) return;
     const img = m.querySelector("img");
-    img.src = p.src; img.alt = p.alt;
+    img.src = whyBlobCache.get(p.src) || p.src; img.alt = p.alt;
     m.classList.add("open");
   }
   function closeWhyLightbox() {
@@ -1754,10 +1822,10 @@
     pauseWhyWavyNow();
     sp.classList.toggle("is-full-morph", isFull);
 
-    // Paint live card frame straight onto canvas ON TOP (z-index 3) BEFORE video loads — ZERO black frame ever!
+    // Paint live card frame (or crisp WebP poster!) onto canvas ON TOP (z-index 3) BEFORE video loads — ZERO black frame ever!
     let hasGhost = false;
     if (ghost) {
-      if (!v.noGhost && !alreadyOpen && originVid) hasGhost = paintGhostCanvas(originVid, ghost);
+      if (!v.noGhost && !alreadyOpen) hasGhost = paintGhostCanvas(originVid, ghost, v.thumb);
       ghost.classList.toggle("show", hasGhost);
     }
 
@@ -1877,13 +1945,14 @@
   function whyVidTileHTML(v) {
     const allIdx = WHY_ALL_VIDEOS.findIndex(x => x.id === v.id);
     const frag = v.end != null ? `#t=${v.posterT ?? v.start}` : `#t=${v.posterT ?? 0.5}`;
+    const posterAttr = v.thumb ? ` poster="${whyBlobCache.get(v.thumb) || v.thumb}"` : "";
     const spoilerHtml = v.spoiler ? `
       <div class="why-spoiler-cover">
         <canvas class="why-spoiler-canvas" aria-hidden="true"></canvas>
         <div class="why-spoiler-taunt"><span>DON'T</span><span>CLICK</span></div>
       </div>` : "";
     return `<div class="why-vid-tile ${v.ratio === "landscape" ? "is-landscape" : "is-portrait"} ${v.spoiler ? "is-spoiler-locked" : ""}" data-vid-id="${v.id}" data-open-vid-idx="${allIdx}" data-has-spoiler="${v.spoiler ? "1" : ""}" role="button" tabindex="0">
-      <video src="${v.src}${frag}" preload="none" muted loop playsinline data-start="${v.start ?? ""}" data-end="${v.end ?? ""}" data-poster-t="${v.posterT ?? 0.5}"></video>
+      <video src="${v.src}${frag}"${posterAttr} preload="none" muted loop playsinline data-start="${v.start ?? ""}" data-end="${v.end ?? ""}" data-poster-t="${v.posterT ?? 0.5}"></video>
       <div class="why-play-glyph"><span class="why-play-circle">▶</span></div>
       ${spoilerHtml}
       <div class="why-tile-scrub" aria-label="Video quick controls">
@@ -2176,7 +2245,6 @@
         tile.addEventListener("pointerenter", () => {
           if (tile.classList.contains("is-spoiler-locked")) return;
           if (document.getElementById("why-spotlight")?.classList.contains("open")) return;
-          prewarmWhyMedia(vid.getAttribute("src")?.split("#")[0]);
           cancelWhyWavyTimers();
           el.querySelectorAll(".why-vid-tile video").forEach(ov => {
             if (ov !== vid && !ov.paused) { ov.pause(); ov.closest(".why-vid-tile")?.classList.remove("is-hover-playing"); }
@@ -2393,8 +2461,7 @@
     // Preload hero Villa portrait quietly during No Cap so it paints zero-flicker when scrolled!
     const villaPre = new Image(); villaPre.src = "assets/why/villa.webp";
     // Live campus wallpaper at 2.8x looping!
-    const wp = document.getElementById("live-wallpaper-video");
-    if (wp) { wp.loop = true; wp.playbackRate = 2.8; wp.play?.().catch(() => {}); }
+    ensureLiveWallpaperPlaying();
     const fromInit = Boolean(opts.fromInit);
     if (!fromInit) {
       const rf = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
@@ -2628,7 +2695,7 @@
 
   const initRoute = parseRouteFromState();
   state.activeTab = initRoute.tab;
-  applyGlassVars(); renderAll();
+  applyGlassVars(); renderAll(); initLiveWallpaper();
   if (initRoute.chId) {
     history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
     if (initRoute.tab !== "today") pushRoute(initRoute.tab, null, false);

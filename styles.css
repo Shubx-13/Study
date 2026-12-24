@@ -1841,6 +1841,8 @@ body.why-spotlight-open .why-float-bar { opacity: 0.22; pointer-events: none; }
   .mob-dock-item span { font-size: 8.8px; }
   .why-modal { padding: 56px 12px 16px; }
   .why-modal-nav { width: 34px; height: 34px; font-size: 20px; }
+  .why-spotlight { padding: 14px 12px; }
+  .why-spot-hud { opacity: 0.92; }
 }
 @media (max-width: 600px) {
   .why-board-row-2, .why-board-row-3, .why-vid-grid-3, .why-vid-grid-2 { grid-template-columns: 1fr; }
