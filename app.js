@@ -1445,7 +1445,21 @@
   /* -------------------- HLS fMP4 STREAMING ENGINE (Instagram Reels / YT Shorts Architecture) -------------------- */
   const hlsInstances = new WeakMap();
   const activeTileHlsQueue = [];
+  let hlsLibPromise = null;
 
+  function ensureHlsLib() {
+    if (window.Hls) return Promise.resolve(window.Hls);
+    if (hlsLibPromise) return hlsLibPromise;
+    hlsLibPromise = new Promise(resolve => {
+      const s = document.createElement("script");
+      s.src = "assets/hls.min.js?v=why21";
+      s.async = true;
+      s.onload = () => resolve(window.Hls || null);
+      s.onerror = () => resolve(null);
+      document.head.appendChild(s);
+    });
+    return hlsLibPromise;
+  }
   function destroyVideoHls(vid) {
     if (!vid) return;
     const h = hlsInstances.get(vid);
@@ -1463,6 +1477,22 @@
       if (autoStart) ex.startLoad(startPosition);
       return ex;
     }
+    if (!window.Hls) {
+      if (vid.canPlayType("application/vnd.apple.mpegurl")) {
+        if (vid.src !== hlsUrl && !vid.src.endsWith(hlsUrl)) vid.src = hlsUrl;
+        return null;
+      }
+      // Lazy-load hls.min.js cleanly without ever blocking Today/Dashboard boot!
+      vid.dataset.pendingHls = hlsUrl;
+      ensureHlsLib().then(H => {
+        if (!H || vid.dataset.pendingHls !== hlsUrl) return;
+        delete vid.dataset.pendingHls;
+        if (forSpotlight && !document.getElementById("why-spotlight")?.classList.contains("open")) return;
+        attachHlsStream(vid, hlsUrl, { startPosition, forSpotlight, autoStart });
+      });
+      return null;
+    }
+    delete vid.dataset.pendingHls;
     destroyVideoHls(vid);
     if (!forSpotlight) {
       // Keep max 4 active tile MSE pipelines to avoid mobile/Chrome decoder exhaustion (zero stutter!)
@@ -1473,7 +1503,7 @@
       }
       activeTileHlsQueue.push(vid);
     }
-    if (window.Hls && window.Hls.isSupported()) {
+    if (window.Hls.isSupported()) {
       const hls = new window.Hls({
         autoStartLoad: autoStart,
         startPosition,
@@ -1526,35 +1556,43 @@
   function prefetchAllWhyDuringIntro() {
     if (whyIntroPrefetchRunning || !location.protocol.startsWith("http") || navigator.connection?.saveData) return;
     whyIntroPrefetchRunning = true;
-    // Instagram/YT style during 16s No Cap: Photos + Posters + Wavy + ONLY HLS manifests + init.mp4 + seg000..001 (~5MB total -> instant 0ms start!)
+    ensureHlsLib();
+    // Pass 1: Photos + Posters + Wavy + ultra-light v0 opening chunks (instant start even on slow mobile data!)
+    // Pass 2: v1 HD opening chunks + seg001 — automatically yields whenever Spotlight is open!
     const thumbUrls = WHY_ALL_VIDEOS.map(v => v.thumb).filter(Boolean);
-    const hlsWarmJobs = [];
-    for (const v of WHY_ALL_VIDEOS) {
+    const orderedVids = [WHY_REFLECTION_VIDEO, ...WHY_MOTIV_VIDEOS, ...WHY_SELF_PORTRAIT_VIDEOS];
+    const hlsWarmPass1 = [];
+    const hlsWarmPass2 = [];
+    for (const v of orderedVids) {
       const baseDir = v.hls.replace(/\/master\.m3u8$/, "");
-      hlsWarmJobs.push(
+      hlsWarmPass1.push(
         { kind: "cache", src: `${baseDir}/master.m3u8` },
         { kind: "cache", src: `${baseDir}/v0/prog.m3u8` },
-        { kind: "cache", src: `${baseDir}/v1/prog.m3u8` },
         { kind: "cache", src: `${baseDir}/v0/init.mp4` },
-        { kind: "cache", src: `${baseDir}/v1/init.mp4` },
-        { kind: "cache", src: `${baseDir}/v0/seg000.m4s` },
-        { kind: "cache", src: `${baseDir}/v1/seg000.m4s` }
+        { kind: "cache", src: `${baseDir}/v0/seg000.m4s` }
       );
-    }
-    // Second pass: pre-cache seg001 (2-4s) of every reel once seg000 is warm!
-    for (const v of WHY_ALL_VIDEOS) {
-      const baseDir = v.hls.replace(/\/master\.m3u8$/, "");
-      hlsWarmJobs.push({ kind: "cache", src: `${baseDir}/v0/seg001.m4s` }, { kind: "cache", src: `${baseDir}/v1/seg001.m4s` });
+      hlsWarmPass2.push(
+        { kind: "cache", src: `${baseDir}/v1/prog.m3u8` },
+        { kind: "cache", src: `${baseDir}/v1/init.mp4` },
+        { kind: "cache", src: `${baseDir}/v1/seg000.m4s` },
+        { kind: "cache", src: `${baseDir}/v0/seg001.m4s` }
+      );
     }
     const jobs = [
       ...WHY_ALL_PHOTOS.map(p => ({ kind: "blob", src: p.src })),
       ...thumbUrls.map(src => ({ kind: "blob", src })),
       { kind: "blob", src: "assets/why/wavy.mp3" },
-      ...hlsWarmJobs
+      ...hlsWarmPass1,
+      ...hlsWarmPass2
     ];
     let qi = 0;
     const next = () => {
       if (qi >= jobs.length) return;
+      // Yield 100% bandwidth to whichever video the user clicked in Spotlight!
+      if (document.body.classList.contains("why-spotlight-open")) {
+        setTimeout(next, 600);
+        return;
+      }
       const job = jobs[qi++];
       if (job.kind === "blob") {
         prewarmWhyMedia(job.src, url => {
@@ -1568,7 +1606,7 @@
         warmUrlToHttpCache(job.src).finally(next);
       }
     };
-    for (let w = 0; w < 3; w++) next();
+    for (let w = 0; w < 2; w++) next();
   }
   function initWhyVideoPreloadObserver() {
     whyPreloadObs?.disconnect();
@@ -2523,6 +2561,7 @@
   }
   function enterWhy(opts = {}) {
     buildWhyDOM();
+    ensureHlsLib();
     resetWhySpoilers();
     disarmWhyWakeAudio();
     whyIntroLocked = true;
