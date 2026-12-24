@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#140d10" />
+  <title>IIM Indore 2027 — Revision Cycle</title>
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <link rel="apple-touch-icon" href="assets/favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Newsreader:ital,opsz,wght@0,6..72,400..500;1,6..72,400..500&display=swap" rel="stylesheet" />
+  <script>if (location.hash.startsWith("#why")) document.documentElement.classList.add("pre-why");</script>
+  <link rel="stylesheet" href="styles.css?v=why16" />
+</head>
+<body data-mood="balanced">
+  <!-- Single Lightweight Always-Live IIM Indore Wallpaper -->
+  <div class="wallpaper-layer" aria-hidden="true">
+    <img class="wallpaper-poster" src="assets/iim-indore-wallpaper.webp" alt="" />
+    <img class="wallpaper-portrait-bg" src="assets/iim-indore-portrait.jpg" alt="" />
+    <video class="wallpaper-video" id="live-wallpaper-video" src="assets/iim-indore-live.mp4" poster="assets/iim-indore-wallpaper.webp" autoplay loop muted playsinline preload="metadata"></video>
+  </div>
+  <div class="wallpaper-scrim" aria-hidden="true"></div>
+
+  <!-- Full-bleed A4 Portrait Print Background (PDF / Print only) -->
+  <img class="print-wallpaper-bg" src="assets/iim-indore-portrait.jpg" alt="" aria-hidden="true" />
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+  <div class="app-shell">
+    <!-- Clean 5-Tab Floating Liquid Glass Bar -->
+    <header class="topbar glass">
+      <div class="brand" id="brand-home" role="button" tabindex="0" title="Go to Today">
+        <div class="brand-mark brand-photo" aria-hidden="true">
+          <img src="assets/favicon.png" alt="Shubham in front of pink bougainvillea" />
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">IIM Indore 2027</div>
+          <div class="brand-sub">2.5h/day · 1.5× videos</div>
+        </div>
+      </div>
+
+      <nav class="segmented-nav" aria-label="Main navigation">
+        <button class="nav-btn active" data-tab="today">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          Today
+        </button>
+        <button class="nav-btn" data-tab="why">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          Why
+        </button>
+        <button class="nav-btn" data-tab="dashboard">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
+          Dashboard
+        </button>
+        <button class="nav-btn" data-tab="journey">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18h4a4 4 0 0 0 0-8h-1a4 4 0 0 1 0-8h4"/></svg>
+          Journey
+        </button>
+        <button class="nav-btn" data-tab="chapters">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M9 4v16"/></svg>
+          Chapters
+        </button>
+        <button class="nav-btn" data-tab="weekly">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18M8 15h3M14 15h2"/></svg>
+          Weekly
+        </button>
+      </nav>
+
+      <div style="display:flex;align-items:center;gap:7px;flex-shrink:0;">
+        <button class="glass-toggle-pill" id="btn-glass-mode" title="Switch glass theme (Dynamic / Glass / Transparent / Frosted / My Fav)" aria-label="Glass transparency">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span id="glass-mode-lbl">Glass</span>
+        </button>
+        <div class="header-countdown tabular" id="header-countdown" title="Days remaining until 1 April 2027">
+          <span class="dot-live"></span>
+          <span><strong>--d</strong> to 1 Apr</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ===================== TAB 1: TODAY ===================== -->
+    <section id="view-today" class="view active"></section>
+
+    <!-- ===================== TAB 2: WHY (FULLSCREEN CINEMA EXPERIENCE) ===================== -->
+    <section id="view-why" class="view" aria-label="Why IIM Indore"></section>
+
+    <!-- ===================== TAB 3: DASHBOARD ===================== -->
+    <section id="view-dashboard" class="view"></section>
+
+    <!-- ===================== TAB 3: JOURNEY ===================== -->
+    <section id="view-journey" class="view"></section>
+
+    <!-- ===================== TAB 4: CHAPTERS ===================== -->
+    <section id="view-chapters" class="view"></section>
+
+    <!-- ===================== TAB 5: WEEKLY (GLASSY PRINTABLE PDF) ===================== -->
+    <section id="view-weekly" class="view">
+      <div class="print-header-only">
+        <div>
+          <div class="print-brand">IIM Indore 2027 — Weekly Targets</div>
+          <div class="print-sub">2.5h/day · 1.5× videos · 7 days/wk · Target: Before 1 April 2027</div>
+        </div>
+        <div class="print-badge-right">IIM Indore · IPMAT 2027</div>
+      </div>
+      <div id="weekly-dynamic-root"></div>
+    </section>
+
+    <!-- ===================== DYNAMIC CHAPTER WORKSPACE (INLINE PAGE — NEVER LOST!) ===================== -->
+    <section id="view-chapter-detail" class="view"></section>
+
+    <!-- Signature Footer (matching Resume) -->
+    <footer class="site-footer glass">
+      <span class="footer-meta tabular">ipmat 2027 · before 1 apr</span>
+      <button class="footer-signature" id="love-easter-egg" type="button">made w/ love, by shub &lt;3</button>
+      <button class="footer-top" id="back-to-top" type="button">back to top ↑</button>
+    </footer>
+  </div>
+
+  <!-- Hidden JSON Backup Input -->
+  <input type="file" id="json-file-input" accept="application/json" style="display:none;" />
+
+  <!-- Floating Mobile Apple Liquid Glass Bottom Dock (5 tabs, ported from Resume!) -->
+  <nav id="mobile-bottom-dock" class="mobile-bottom-dock" aria-label="Mobile navigation">
+    <div class="mob-dock-track" id="mob-dock-track">
+      <div class="mob-dock-lens" id="mob-dock-lens" aria-hidden="true"></div>
+      <button class="mob-dock-item is-active" data-dock-tab="today">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+        <span>today</span>
+      </button>
+      <button class="mob-dock-item" data-dock-tab="why">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        <span>why</span>
+      </button>
+      <button class="mob-dock-item" data-dock-tab="dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
+        <span>dash</span>
+      </button>
+      <button class="mob-dock-item" data-dock-tab="journey">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18h4a4 4 0 0 0 0-8h-1a4 4 0 0 1 0-8h4"/></svg>
+        <span>journey</span>
+      </button>
+      <button class="mob-dock-item" data-dock-tab="chapters">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10h18M9 4v16"/></svg>
+        <span>chapters</span>
+      </button>
+      <button class="mob-dock-item" data-dock-tab="weekly">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>
+        <span>weekly</span>
+      </button>
+    </div>
+  </nav>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="data.js?v=why15"></script>
+  <script src="app.js?v=why15"></script>
+</body>
+</html>

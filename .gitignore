@@ -1,0 +1,10 @@
+# Old single-file WhatsApp bundles & unused legacy assets
+IIM_Indore_2027_Full_Live.html
+IIM_Indore_2027_WhatsApp.html
+assets/favicon.jpg
+assets/shub-bougainvillea.webp
+assets/why/reflection.mp4
+
+# OS clutter
+.DS_Store
+Thumbs.db
