@@ -938,8 +938,9 @@
     el.querySelector("#d-exp-csv").addEventListener("click", exportCSV);
     el.querySelector("#d-reset").addEventListener("click", () => {
       if (confirm("Reset ALL progress back to your clean 1 Jan baseline (Percentage videos 8/8)?")) {
-        localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(LEGACY_KEY_V5); localStorage.removeItem(LEGACY_KEY_V4);
-        state = createDefaultState(); pushRoute("today", null, true); renderAll(); applyGlassVars(); showToast("Reset complete");
+        localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(LEGACY_KEY_V6); localStorage.removeItem(LEGACY_KEY_V5); localStorage.removeItem(LEGACY_KEY_V4);
+        detailChapterId = null;
+        state = createDefaultState(); pushRoute("today", null, true); renderAll(); applyGlassVars(); window.scrollTo(0, 0); showToast("Reset complete");
       }
     });
   }
@@ -1138,8 +1139,16 @@
     el.querySelectorAll("[data-sv-i]").forEach(i => i.addEventListener("change", () => { setSubVidDoneCount(ch, p, i.dataset.svI, Number(i.value) || 0); refresh(true); }));
 
     el.querySelector("#cw-note-btn")?.addEventListener("click", () => { p.notesDone = !p.notesDone; refresh(p.notesDone); });
-    el.querySelector("#cw-na")?.addEventListener("change", e => { p.notesActual = Math.max(0, Number(e.target.value) || 0); refresh(false); });
-    el.querySelector("#cw-ne")?.addEventListener("change", e => { p.notesEst = Math.max(0, Number(e.target.value) || 0); refresh(false); });
+    el.querySelector("#cw-na")?.addEventListener("change", e => {
+      p.notesActual = Math.max(0, Number(e.target.value) || 0);
+      state.masterSchedule = buildMasterSchedule(state.order, state.settings, state.progress);
+      refresh(false);
+    });
+    el.querySelector("#cw-ne")?.addEventListener("change", e => {
+      p.notesEst = Math.max(0, Number(e.target.value) || 0);
+      state.masterSchedule = buildMasterSchedule(state.order, state.settings, state.progress);
+      refresh(false);
+    });
 
     el.querySelectorAll("[data-ab]").forEach(b => b.addEventListener("click", () => { const i = Number(b.dataset.ab); p.abDone[i] = !p.abDone[i]; refresh(p.abDone[i]); }));
     el.querySelectorAll("[data-eug]").forEach(b => b.addEventListener("click", () => { const i = Number(b.dataset.eug); p.eugDone[i] = !p.eugDone[i]; refresh(p.eugDone[i]); }));
@@ -1320,7 +1329,12 @@
   window.addEventListener("afterprint", () => document.body.classList.remove("print-mode-all"));
 
   /* -------------------- EXPORTS -------------------- */
-  const dl = (txt, name, mime) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: mime })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+  const dl = (txt, name, mime) => {
+    const u = URL.createObjectURL(new Blob([txt], { type: mime }));
+    const a = document.createElement("a"); a.href = u; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 1500);
+  };
   const exportJSON = () => { dl(JSON.stringify(state, null, 2), "ipmat-indore-2027-backup.json", "application/json"); showToast("Backup exported!"); };
   const exportCSV = () => {
     const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -1428,15 +1442,70 @@
     if (typeof onNoCapReady === "function") whyMusicPreloadPromise.then(() => onNoCapReady());
     return whyMusicPreloadPromise;
   }
-  function prewarmVideoHead(src, maxBytes = 1572864, onDone) {
-    if (!src || !location.protocol.startsWith("http") || navigator.connection?.saveData) { onDone?.(); return; }
-    fetch(src, { headers: { Range: `bytes=0-${maxBytes - 1}` } })
-      .then(r => (r.ok || r.status === 206) ? r.arrayBuffer() : null)
-      .catch(() => null)
-      .finally(() => onDone?.());
+  /* -------------------- HLS fMP4 STREAMING ENGINE (Instagram Reels / YT Shorts Architecture) -------------------- */
+  const hlsInstances = new WeakMap();
+  const activeTileHlsQueue = [];
+
+  function destroyVideoHls(vid) {
+    if (!vid) return;
+    const h = hlsInstances.get(vid);
+    if (h) {
+      try { h.destroy(); } catch {}
+      hlsInstances.delete(vid);
+    }
+    const idx = activeTileHlsQueue.indexOf(vid);
+    if (idx >= 0) activeTileHlsQueue.splice(idx, 1);
+  }
+  function attachHlsStream(vid, hlsUrl, { startPosition = 0, forSpotlight = false, autoStart = true } = {}) {
+    if (!vid || !hlsUrl) return null;
+    if (!forSpotlight && hlsInstances.has(vid)) {
+      const ex = hlsInstances.get(vid);
+      if (autoStart) ex.startLoad(startPosition);
+      return ex;
+    }
+    destroyVideoHls(vid);
+    if (!forSpotlight) {
+      // Keep max 4 active tile MSE pipelines to avoid mobile/Chrome decoder exhaustion (zero stutter!)
+      while (activeTileHlsQueue.length >= 4) {
+        const oldest = activeTileHlsQueue.find(ov => ov !== vid && ov.paused);
+        if (!oldest) break;
+        destroyVideoHls(oldest);
+      }
+      activeTileHlsQueue.push(vid);
+    }
+    if (window.Hls && window.Hls.isSupported()) {
+      const hls = new window.Hls({
+        autoStartLoad: autoStart,
+        startPosition,
+        abrEwmaDefaultEstimate: 2800000,
+        maxBufferLength: forSpotlight ? 18 : 6,
+        maxMaxBufferLength: forSpotlight ? 36 : 10,
+        lowLatencyMode: false,
+        enableWorker: true
+      });
+      hls.on(window.Hls.Events.ERROR, (_, data) => {
+        if (!data || !data.fatal) return;
+        if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
+        else if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+      });
+      hlsInstances.set(vid, hls);
+      hls.loadSource(hlsUrl);
+      hls.attachMedia(vid);
+      return hls;
+    }
+    if (vid.canPlayType("application/vnd.apple.mpegurl")) {
+      // Native Safari / iOS HLS streaming
+      if (vid.src !== hlsUrl && !vid.src.endsWith(hlsUrl)) vid.src = hlsUrl;
+    }
+    return null;
+  }
+
+  function warmUrlToHttpCache(url) {
+    if (!url || !location.protocol.startsWith("http") || navigator.connection?.saveData) return Promise.resolve();
+    return fetch(url).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
   }
   function attachCachedWhyAssets() {
-    // Upgrade inline images, crisp WebP video posters & lightweight videos to instant in-RAM blobs!
+    // Upgrade inline images, crisp WebP video posters & Wavy audio to instant in-RAM blobs!
     document.querySelectorAll("#view-why img").forEach(img => {
       const raw = img.getAttribute("src");
       const blob = raw && whyBlobCache.get(raw);
@@ -1444,22 +1513,11 @@
       if (blob && img.src !== blob) { img.src = blob; img.decode?.().catch(() => {}); }
     });
     document.querySelectorAll("#view-why .why-vid-tile").forEach(tile => {
-      if (tile.dataset.hasPlayed === "1" || tile.classList.contains("is-hover-playing")) return;
       const vid = tile.querySelector("video");
       if (!vid) return;
       const rawPoster = vid.getAttribute("poster");
       const posterBlob = rawPoster && whyBlobCache.get(rawPoster);
       if (posterBlob && vid.poster !== posterBlob) vid.poster = posterBlob;
-      const fullAttr = vid.getAttribute("src") || "";
-      const [base, frag] = fullAttr.split("#");
-      const blob = whyBlobCache.get(base);
-      if (blob && !vid.src.startsWith("blob:")) {
-        vid.preload = "auto";
-        vid.src = frag ? `${blob}#${frag}` : blob;
-      } else if (whyUnlocked && vid.preload === "none") {
-        // Keep large faststart videos on lightweight metadata (never compete with 142MB double downloads!)
-        vid.preload = "metadata";
-      }
     });
     if (whyWavy && whyWavy.paused && whyBlobCache.get("assets/why/wavy.mp3") && !whyWavy.src.startsWith("blob:")) {
       whyWavy.src = whyBlobCache.get("assets/why/wavy.mp3");
@@ -1468,16 +1526,31 @@
   function prefetchAllWhyDuringIntro() {
     if (whyIntroPrefetchRunning || !location.protocol.startsWith("http") || navigator.connection?.saveData) return;
     whyIntroPrefetchRunning = true;
-    // Fast 16s Queue: ALL 10 photos (~1.7MB) + ALL 6 WebP posters (~473KB) + Wavy + lightweight clips + 1.5MB Range heads of large videos!
+    // Instagram/YT style during 16s No Cap: Photos + Posters + Wavy + ONLY HLS manifests + init.mp4 + seg000..001 (~5MB total -> instant 0ms start!)
     const thumbUrls = WHY_ALL_VIDEOS.map(v => v.thumb).filter(Boolean);
-    const smallVidUrls = ["assets/why/ap-50million.mp4", "assets/why/real-strength.mp4"];
-    const headVidUrls = [WHY_REFLECTION_VIDEO.src, "assets/why/1-vs-1lac.mp4", "assets/why/win.mp4", "assets/why/swapna.mp4", "assets/why/dance.mp4"];
+    const hlsWarmJobs = [];
+    for (const v of WHY_ALL_VIDEOS) {
+      const baseDir = v.hls.replace(/\/master\.m3u8$/, "");
+      hlsWarmJobs.push(
+        { kind: "cache", src: `${baseDir}/master.m3u8` },
+        { kind: "cache", src: `${baseDir}/v0/prog.m3u8` },
+        { kind: "cache", src: `${baseDir}/v1/prog.m3u8` },
+        { kind: "cache", src: `${baseDir}/v0/init.mp4` },
+        { kind: "cache", src: `${baseDir}/v1/init.mp4` },
+        { kind: "cache", src: `${baseDir}/v0/seg000.m4s` },
+        { kind: "cache", src: `${baseDir}/v1/seg000.m4s` }
+      );
+    }
+    // Second pass: pre-cache seg001 (2-4s) of every reel once seg000 is warm!
+    for (const v of WHY_ALL_VIDEOS) {
+      const baseDir = v.hls.replace(/\/master\.m3u8$/, "");
+      hlsWarmJobs.push({ kind: "cache", src: `${baseDir}/v0/seg001.m4s` }, { kind: "cache", src: `${baseDir}/v1/seg001.m4s` });
+    }
     const jobs = [
       ...WHY_ALL_PHOTOS.map(p => ({ kind: "blob", src: p.src })),
       ...thumbUrls.map(src => ({ kind: "blob", src })),
       { kind: "blob", src: "assets/why/wavy.mp3" },
-      ...smallVidUrls.map(src => ({ kind: "blob", src })),
-      ...headVidUrls.map(src => ({ kind: "head", src, bytes: src.endsWith(".webm") ? 2097152 : 1572864 }))
+      ...hlsWarmJobs
     ];
     let qi = 0;
     const next = () => {
@@ -1492,10 +1565,7 @@
           next();
         });
       } else {
-        prewarmVideoHead(job.src, job.bytes, () => {
-          if (whyUnlocked) attachCachedWhyAssets();
-          next();
-        });
+        warmUrlToHttpCache(job.src).finally(next);
       }
     };
     for (let w = 0; w < 3; w++) next();
@@ -1503,21 +1573,21 @@
   function initWhyVideoPreloadObserver() {
     whyPreloadObs?.disconnect();
     attachCachedWhyAssets();
-    const tiles = document.querySelectorAll("#view-why .why-vid-tile video");
+    const tiles = document.querySelectorAll("#view-why .why-vid-tile[data-hls]");
     if (!tiles.length) return;
-    if (!("IntersectionObserver" in window)) {
-      tiles.forEach(v => { if (v.preload === "none") v.preload = "metadata"; });
-      return;
-    }
     whyPreloadObs = new IntersectionObserver(entries => {
       for (const ent of entries) {
         if (!ent.isIntersecting) continue;
-        const vid = ent.target.querySelector("video");
-        if (vid && vid.preload === "none") vid.preload = vid.src.startsWith("blob:") ? "auto" : "metadata";
-        whyPreloadObs.unobserve(ent.target);
+        const tile = ent.target;
+        const vid = tile.querySelector("video");
+        const hlsUrl = tile.dataset.hls;
+        if (vid && hlsUrl && !tile.classList.contains("is-spoiler-locked")) {
+          attachHlsStream(vid, hlsUrl, { startPosition: 0, autoStart: true });
+        }
+        whyPreloadObs.unobserve(tile);
       }
-    }, { rootMargin: "700px 0px" });
-    document.querySelectorAll("#view-why .why-vid-tile").forEach(t => whyPreloadObs.observe(t));
+    }, { rootMargin: "450px 0px" });
+    tiles.forEach(t => whyPreloadObs.observe(t));
   }
 
   const WHY_WAVY_VOL = 0.55;      // Calm background music volume
@@ -1538,20 +1608,20 @@
   ];
 
   const WHY_MOTIV_VIDEOS = [
-    { id: "1vs1", src: "assets/why/1-vs-1lac.mp4", thumb: "assets/why/thumbs/1-vs-1lac.webp", ratio: "portrait", posterT: 0.6 },
-    { id: "real", src: "assets/why/real-strength.mp4", thumb: "assets/why/thumbs/real-strength.webp", ratio: "portrait", posterT: 0.6 },
-    { id: "win",  src: "assets/why/win.mp4", thumb: "assets/why/thumbs/win.webp", ratio: "portrait", posterT: 0.6 }
+    { id: "1vs1", hls: "assets/why/hls/1vs1/master.m3u8", thumb: "assets/why/thumbs/1-vs-1lac.webp", ratio: "portrait" },
+    { id: "real", hls: "assets/why/hls/real/master.m3u8", thumb: "assets/why/thumbs/real-strength.webp", ratio: "portrait" },
+    { id: "win",  hls: "assets/why/hls/win/master.m3u8",  thumb: "assets/why/thumbs/win.webp", ratio: "portrait" }
   ];
-  // Reflection opens in Full-Zoomed Morph Spotlight (94vw/91vh with thin blurred edge) & strict 0:10 -> 1:10 clip!
+  // Reflection: exact 0:10 -> 1:10 (60s) trimmed cleanly into 2-tier 1080p/720p fMP4 HLS starting at 0:00!
   const WHY_REFLECTION_VIDEO = {
-    id: "reflection", src: "assets/why/reflection-1440p.webm", thumb: "assets/why/thumbs/reflection.webp",
-    ratio: "landscape", posterT: 12, start: 10, end: 70, fullMorph: true
+    id: "reflection", hls: "assets/why/hls/reflection/master.m3u8", thumb: "assets/why/thumbs/reflection.webp",
+    ratio: "landscape", fullMorph: true
   };
-  // Clean balanced 3-reel arc below Reflection: Swapna -> AP 50 Million (lion frame!) -> Dance (DON'T CLICK 2x full-morph spoiler!)
+  // Clean balanced 3-reel arc below Reflection: Swapna -> AP 50 Million -> Dance (DON'T CLICK 2x full-morph spoiler!)
   const WHY_SELF_PORTRAIT_VIDEOS = [
-    { id: "swapna", src: "assets/why/swapna.mp4", thumb: "assets/why/thumbs/swapna.webp", ratio: "portrait", posterT: 0.8 },
-    { id: "ap50m",  src: "assets/why/ap-50million.mp4", thumb: "assets/why/thumbs/ap-50million.webp", ratio: "portrait", posterT: 7.0 },
-    { id: "dance",  src: "assets/why/dance.mp4", ratio: "portrait", posterT: 1.0, spoiler: true, fullMorph: true, noGhost: true }
+    { id: "swapna", hls: "assets/why/hls/swapna/master.m3u8", thumb: "assets/why/thumbs/swapna.webp", ratio: "portrait" },
+    { id: "ap50m",  hls: "assets/why/hls/ap50m/master.m3u8",  thumb: "assets/why/thumbs/ap-50million.webp", ratio: "portrait" },
+    { id: "dance",  hls: "assets/why/hls/dance/master.m3u8",  ratio: "portrait", spoiler: true, fullMorph: true, noGhost: true }
   ];
   const WHY_ALL_VIDEOS = [...WHY_MOTIV_VIDEOS, WHY_REFLECTION_VIDEO, ...WHY_SELF_PORTRAIT_VIDEOS];
   const WHY_SPOTLIGHT_VIDEOS = WHY_ALL_VIDEOS;
@@ -1843,7 +1913,6 @@
     stage.style.width = `${Math.round(dstW)}px`;
     stage.style.height = `${Math.round(dstH)}px`;
 
-    whySpotVid.src = whyBlobCache.get(v.src) || v.src;
     whySpotVid.dataset.clipStart = v.start != null ? String(v.start) : "";
     whySpotVid.dataset.clipEnd = v.end != null ? String(v.end) : "";
     whySpotVid.muted = false;
@@ -1877,14 +1946,15 @@
       if (sk) sk.max = String(effDur || 100);
       const targetT = (startT > minT && (!maxEnd || startT < maxEnd)) ? startT : minT;
       if (tm) tm.textContent = `${fmtMMSS(targetT - minT)} / ${fmtMMSS(effDur)}`;
-      if (targetT > 0.08) {
-        whySpotVid.addEventListener("seeked", startAfterSeek, { once: true });
+      if (Math.abs((whySpotVid.currentTime || 0) - targetT) > 0.25 && targetT > 0.08) {
+        whySpotVid.onseeked = () => { whySpotVid.onseeked = null; startAfterSeek(); };
         whySpotVid.currentTime = targetT;
       } else {
-        whySpotVid.currentTime = 0;
+        whySpotVid.onseeked = null;
         startAfterSeek();
       }
     };
+    attachHlsStream(whySpotVid, v.hls, { startPosition: startT, forSpotlight: true, autoStart: true });
 
     // Real FLIP card-to-center morph (Reflection & Dance expand smoothly to 94vw/91vh!)
     document.body.classList.add("why-spotlight-open");
@@ -1922,6 +1992,7 @@
     document.body.classList.remove("why-spotlight-open");
     if (whySpotVid) {
       whySpotVid.pause();
+      destroyVideoHls(whySpotVid);
       whySpotVid.dataset.clipStart = "";
       whySpotVid.dataset.clipEnd = "";
       whySpotVid.removeAttribute("src");
@@ -1944,15 +2015,14 @@
   }
   function whyVidTileHTML(v) {
     const allIdx = WHY_ALL_VIDEOS.findIndex(x => x.id === v.id);
-    const frag = v.end != null ? `#t=${v.posterT ?? v.start}` : `#t=${v.posterT ?? 0.5}`;
     const posterAttr = v.thumb ? ` poster="${whyBlobCache.get(v.thumb) || v.thumb}"` : "";
     const spoilerHtml = v.spoiler ? `
       <div class="why-spoiler-cover">
         <canvas class="why-spoiler-canvas" aria-hidden="true"></canvas>
         <div class="why-spoiler-taunt"><span>DON'T</span><span>CLICK</span></div>
       </div>` : "";
-    return `<div class="why-vid-tile ${v.ratio === "landscape" ? "is-landscape" : "is-portrait"} ${v.spoiler ? "is-spoiler-locked" : ""}" data-vid-id="${v.id}" data-open-vid-idx="${allIdx}" data-has-spoiler="${v.spoiler ? "1" : ""}" role="button" tabindex="0">
-      <video src="${v.src}${frag}"${posterAttr} preload="none" muted loop playsinline data-start="${v.start ?? ""}" data-end="${v.end ?? ""}" data-poster-t="${v.posterT ?? 0.5}"></video>
+    return `<div class="why-vid-tile ${v.ratio === "landscape" ? "is-landscape" : "is-portrait"} ${v.spoiler ? "is-spoiler-locked" : ""}" data-vid-id="${v.id}" data-hls="${v.hls}" data-open-vid-idx="${allIdx}" data-has-spoiler="${v.spoiler ? "1" : ""}" role="button" tabindex="0">
+      <video${posterAttr} preload="none" muted loop playsinline data-start="${v.start ?? ""}" data-end="${v.end ?? ""}"></video>
       <div class="why-play-glyph"><span class="why-play-circle">▶</span></div>
       ${spoilerHtml}
       <div class="why-tile-scrub" aria-label="Video quick controls">
@@ -2206,6 +2276,7 @@
         e.stopPropagation();
         e.currentTarget.blur();
         if (tile.classList.contains("is-spoiler-locked")) return;
+        attachHlsStream(vid, tile.dataset.hls, { startPosition: minT, autoStart: true });
         cancelWhyWavyTimers();
         vid.currentTime = minT;
         tile.dataset.hasPlayed = "1";
@@ -2220,6 +2291,8 @@
         e.currentTarget.blur();
         if (tile.classList.contains("is-spoiler-locked")) return;
         if (vid.paused) {
+          const resumeAt = (tile.dataset.hasPlayed !== "1" || vid.ended) ? minT : (vid.currentTime || minT);
+          attachHlsStream(vid, tile.dataset.hls, { startPosition: resumeAt, autoStart: true });
           cancelWhyWavyTimers();
           if (tile.dataset.hasPlayed !== "1" || vid.ended) vid.currentTime = minT;
           tile.dataset.hasPlayed = "1";
@@ -2234,6 +2307,7 @@
       });
       sk.addEventListener("input", e => {
         e.stopPropagation();
+        attachHlsStream(vid, tile.dataset.hls, { startPosition: minT + Number(sk.value), autoStart: true });
         tile.dataset.hasPlayed = "1";
         vid.currentTime = minT + Number(sk.value);
         updateInlineScrub();
@@ -2249,9 +2323,11 @@
           el.querySelectorAll(".why-vid-tile video").forEach(ov => {
             if (ov !== vid && !ov.paused) { ov.pause(); ov.closest(".why-vid-tile")?.classList.remove("is-hover-playing"); }
           });
-          // First play starts cleanly at 0:00 (or 10s); later hovers CONTINUE right where user left off!
+          // First play starts cleanly at 0:00; later hovers CONTINUE right where user left off!
+          const startPos = (tile.dataset.hasPlayed !== "1" || vid.ended) ? minT : (vid.currentTime || minT);
+          attachHlsStream(vid, tile.dataset.hls, { startPosition: startPos, autoStart: true });
           if (tile.dataset.hasPlayed !== "1" || vid.ended) {
-            vid.currentTime = minT;
+            if (vid.readyState >= 1) vid.currentTime = minT;
             tile.dataset.hasPlayed = "1";
           }
           vid.muted = false;
@@ -2268,6 +2344,7 @@
           scrub.querySelector(":focus")?.blur?.();
           tile.classList.remove("is-hover-playing");
           vid.pause(); // Stays visually on the exact frame where you paused (does NOT jump back to 0:00)!
+          hlsInstances.get(vid)?.stopLoad?.();
           vid.muted = true;
           if (whyHoverPreviewActive) {
             whyHoverPreviewActive = false;
@@ -2483,7 +2560,11 @@
     if (wp) wp.playbackRate = 1.0;
     if (whyNoCap) { whyNoCap.pause(); whyNoCap.currentTime = 0; }
     if (whyWavy) { whyWavy.pause(); whyWavy.currentTime = 0; }
-    document.querySelectorAll("#view-why .why-vid-tile video").forEach(v => { v.pause(); v.closest(".why-vid-tile")?.classList.remove("is-hover-playing"); });
+    document.querySelectorAll("#view-why .why-vid-tile video").forEach(v => {
+      v.pause();
+      destroyVideoHls(v);
+      v.closest(".why-vid-tile")?.classList.remove("is-hover-playing");
+    });
     closeWhyLightbox();
     closeWhySpotlight();
     document.body.classList.remove("why-active", "why-intro-locked", "why-unlocked");

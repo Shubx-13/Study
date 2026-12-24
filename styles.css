@@ -1287,10 +1287,9 @@ body.why-unlocked .scr-draw { stroke-dashoffset: 0; }
 
 @media (max-width: 980px) {
   .why-villa-stage { grid-template-columns: 1fr; gap: 18px; width: 100%; }
+  .why-villa-col { order: 1; }
   .why-scribble.left { order: 2; transform: rotate(-1.5deg) !important; }
-  .why-villa-link { order: 1; margin: 0 auto; }
   .why-scribble.right { order: 3; transform: rotate(1deg) !important; }
-  .why-villa-quote { margin-top: 0; }
 }
 .why-villa-col {
   display: flex;
@@ -1843,6 +1842,9 @@ body.why-spotlight-open .why-float-bar { opacity: 0.22; pointer-events: none; }
   .why-modal-nav { width: 34px; height: 34px; font-size: 20px; }
   .why-spotlight { padding: 14px 12px; }
   .why-spot-hud { opacity: 0.92; }
+  .why-spotlight.is-full-morph .why-spot-close-zone .why-modal-close { opacity: 0.85; }
+  .why-vid-tile.is-hover-playing .why-tile-scrub { opacity: 0.92; }
+  .why-flag-unlock { left: 38%; width: 24%; top: 5%; height: 19%; }
 }
 @media (max-width: 600px) {
   .why-board-row-2, .why-board-row-3, .why-vid-grid-3, .why-vid-grid-2 { grid-template-columns: 1fr; }
