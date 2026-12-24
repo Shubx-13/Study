@@ -1452,7 +1452,7 @@
     if (hlsLibPromise) return hlsLibPromise;
     hlsLibPromise = new Promise(resolve => {
       const s = document.createElement("script");
-      s.src = "assets/hls.min.js?v=why21";
+      s.src = "assets/hls.min.js?v=why22";
       s.async = true;
       s.onload = () => resolve(window.Hls || null);
       s.onerror = () => resolve(null);
@@ -1507,9 +1507,9 @@
       const hls = new window.Hls({
         autoStartLoad: autoStart,
         startPosition,
-        abrEwmaDefaultEstimate: 2800000,
-        maxBufferLength: forSpotlight ? 18 : 6,
-        maxMaxBufferLength: forSpotlight ? 36 : 10,
+        abrEwmaDefaultEstimate: 900000, // YouTube/IG fast-start: open tiny v0 chunk (120-150KB) immediately, auto-upgrade to HD once throughput allows!
+        maxBufferLength: forSpotlight ? 14 : 4,
+        maxMaxBufferLength: forSpotlight ? 28 : 8,
         lowLatencyMode: false,
         enableWorker: true
       });
@@ -1611,21 +1611,8 @@
   function initWhyVideoPreloadObserver() {
     whyPreloadObs?.disconnect();
     attachCachedWhyAssets();
-    const tiles = document.querySelectorAll("#view-why .why-vid-tile[data-hls]");
-    if (!tiles.length) return;
-    whyPreloadObs = new IntersectionObserver(entries => {
-      for (const ent of entries) {
-        if (!ent.isIntersecting) continue;
-        const tile = ent.target;
-        const vid = tile.querySelector("video");
-        const hlsUrl = tile.dataset.hls;
-        if (vid && hlsUrl && !tile.classList.contains("is-spoiler-locked")) {
-          attachHlsStream(vid, hlsUrl, { startPosition: 0, autoStart: true });
-        }
-        whyPreloadObs.unobserve(tile);
-      }
-    }, { rootMargin: "450px 0px" });
-    tiles.forEach(t => whyPreloadObs.observe(t));
+    // Do NOT open 4 concurrent background MSE streams (starves clicked Spotlight video on slower links!)
+    // Tiles attach lazily on hover/click straight from pre-warmed HTTP cache (0ms poster already visible!).
   }
 
   const WHY_WAVY_VOL = 0.55;      // Calm background music volume
@@ -1896,6 +1883,7 @@
     whyHoverPreviewActive = false;
     document.querySelectorAll("#view-why .why-vid-tile video").forEach(v => {
       v.pause(); v.muted = true;
+      hlsInstances.get(v)?.stopLoad?.();
       v.closest(".why-vid-tile")?.classList.remove("is-hover-playing");
     });
   }
