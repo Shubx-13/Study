@@ -1452,7 +1452,7 @@
     if (hlsLibPromise) return hlsLibPromise;
     hlsLibPromise = new Promise(resolve => {
       const s = document.createElement("script");
-      s.src = "assets/hls.min.js?v=why22";
+      s.src = "assets/hls.min.js?v=why23";
       s.async = true;
       s.onload = () => resolve(window.Hls || null);
       s.onerror = () => resolve(null);
@@ -1530,9 +1530,29 @@
     return null;
   }
 
-  function warmUrlToHttpCache(url) {
+  const whyWarmedUrls = new Set();
+  const whyPlaylistSegs = new Map();
+  let whyIntroStageDone = false;
+  let whyFullDownloadRunning = false;
+
+  function warmUrlToHttpCache(url, highPriority = false, parsePlaylistKey = null) {
     if (!url || !location.protocol.startsWith("http") || navigator.connection?.saveData) return Promise.resolve();
-    return fetch(url).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+    if (whyWarmedUrls.has(url) && (!parsePlaylistKey || whyPlaylistSegs.has(parsePlaylistKey))) return Promise.resolve();
+    const opts = highPriority ? { priority: "high" } : undefined;
+    return fetch(url, opts)
+      .then(r => {
+        if (!r.ok) return null;
+        whyWarmedUrls.add(url);
+        if (parsePlaylistKey) {
+          return r.text().then(txt => {
+            const segs = txt.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith("#") && l.endsWith(".m4s"));
+            whyPlaylistSegs.set(parsePlaylistKey, segs);
+            return segs;
+          });
+        }
+        return r.arrayBuffer();
+      })
+      .catch(() => null);
   }
   function attachCachedWhyAssets() {
     // Upgrade inline images, crisp WebP video posters & Wavy audio to instant in-RAM blobs!
@@ -1553,46 +1573,106 @@
       whyWavy.src = whyBlobCache.get("assets/why/wavy.mp3");
     }
   }
+  function startFullWhyVideoDownload() {
+    if (whyFullDownloadRunning || !whyUnlocked || !location.protocol.startsWith("http") || navigator.connection?.saveData) return;
+    if (!whyIntroStageDone) return; // Seamlessly triggered right when Stage A finishes!
+    whyFullDownloadRunning = true;
+    const orderedVids = [WHY_REFLECTION_VIDEO, ...WHY_MOTIV_VIDEOS, ...WHY_SELF_PORTRAIT_VIDEOS];
+    const jobs = [];
+    // Download ALL remaining segments of EVERY video to 100% (v1 HD first, then v0 fallback!)
+    const pushTierRest = tier => {
+      for (const v of orderedVids) {
+        const baseDir = v.hls.replace(/\/master\.m3u8$/, "");
+        const key = `${v.id}:${tier}`;
+        const segs = whyPlaylistSegs.get(key) || [];
+        for (const seg of segs) {
+          const url = `${baseDir}/${tier}/${seg}`;
+          if (!whyWarmedUrls.has(url)) jobs.push({ src: url, key: null });
+        }
+        if (!segs.length) {
+          jobs.push({ src: `${baseDir}/${tier}/prog.m3u8`, key, baseDir, tier });
+        }
+      }
+    };
+    pushTierRest("v1");
+    pushTierRest("v0");
+
+    let qi = 0;
+    const next = () => {
+      if (!document.body.classList.contains("why-active")) { whyFullDownloadRunning = false; return; }
+      if (qi >= jobs.length) { whyFullDownloadRunning = false; return; }
+      // Give 100% bandwidth to the active Spotlight video while user is watching it
+      if (document.body.classList.contains("why-spotlight-open")) {
+        setTimeout(next, 400);
+        return;
+      }
+      const job = jobs[qi++];
+      warmUrlToHttpCache(job.src, false, job.key).then(parsed => {
+        if (job.key && Array.isArray(parsed)) {
+          for (const seg of parsed) {
+            const url = `${job.baseDir}/${job.tier}/${seg}`;
+            if (!whyWarmedUrls.has(url)) jobs.push({ src: url, key: null });
+          }
+        }
+      }).finally(next);
+    };
+    for (let w = 0; w < 6; w++) next();
+  }
   function prefetchAllWhyDuringIntro() {
     if (whyIntroPrefetchRunning || !location.protocol.startsWith("http") || navigator.connection?.saveData) return;
     whyIntroPrefetchRunning = true;
     ensureHlsLib();
-    // Pass 1: Photos + Posters + Wavy + ultra-light v0 opening chunks (instant start even on slow mobile data!)
-    // Pass 2: v1 HD opening chunks + seg001 — automatically yields whenever Spotlight is open!
+    // 16s No Cap FULL-POWER BOOST (8 parallel workers!):
+    //   1. Wavy  2. ALL 10 images  3. ALL 6 video thumbnails  4. ALL 7 videos first 8s (seg000..seg003 >= 7s!)
     const thumbUrls = WHY_ALL_VIDEOS.map(v => v.thumb).filter(Boolean);
     const orderedVids = [WHY_REFLECTION_VIDEO, ...WHY_MOTIV_VIDEOS, ...WHY_SELF_PORTRAIT_VIDEOS];
-    const hlsWarmPass1 = [];
-    const hlsWarmPass2 = [];
+    const openSegs = ["seg000.m4s", "seg001.m4s", "seg002.m4s", "seg003.m4s"]; // 4 x 2s = 8 full seconds!
+    const hlsV0Jobs = [];
+    const hlsV1Jobs = [];
     for (const v of orderedVids) {
       const baseDir = v.hls.replace(/\/master\.m3u8$/, "");
-      hlsWarmPass1.push(
-        { kind: "cache", src: `${baseDir}/master.m3u8` },
-        { kind: "cache", src: `${baseDir}/v0/prog.m3u8` },
-        { kind: "cache", src: `${baseDir}/v0/init.mp4` },
-        { kind: "cache", src: `${baseDir}/v0/seg000.m4s` }
+      hlsV0Jobs.push(
+        { kind: "cache", src: `${baseDir}/master.m3u8`, hi: true },
+        { kind: "cache", src: `${baseDir}/v0/prog.m3u8`, hi: true, key: `${v.id}:v0` },
+        { kind: "cache", src: `${baseDir}/v0/init.mp4`, hi: true }
       );
-      hlsWarmPass2.push(
-        { kind: "cache", src: `${baseDir}/v1/prog.m3u8` },
-        { kind: "cache", src: `${baseDir}/v1/init.mp4` },
-        { kind: "cache", src: `${baseDir}/v1/seg000.m4s` },
-        { kind: "cache", src: `${baseDir}/v0/seg001.m4s` }
+      for (const seg of openSegs) hlsV0Jobs.push({ kind: "cache", src: `${baseDir}/v0/${seg}`, hi: true });
+      hlsV1Jobs.push(
+        { kind: "cache", src: `${baseDir}/v1/prog.m3u8`, hi: false, key: `${v.id}:v1` },
+        { kind: "cache", src: `${baseDir}/v1/init.mp4`, hi: false }
       );
+      for (const seg of openSegs) hlsV1Jobs.push({ kind: "cache", src: `${baseDir}/v1/${seg}`, hi: false });
     }
     const jobs = [
-      ...WHY_ALL_PHOTOS.map(p => ({ kind: "blob", src: p.src })),
-      ...thumbUrls.map(src => ({ kind: "blob", src })),
-      { kind: "blob", src: "assets/why/wavy.mp3" },
-      ...hlsWarmPass1,
-      ...hlsWarmPass2
+      { kind: "blob", src: "assets/why/wavy.mp3", hi: true },
+      ...WHY_ALL_PHOTOS.map(p => ({ kind: "blob", src: p.src, hi: true })),
+      ...thumbUrls.map(src => ({ kind: "blob", src, hi: true })),
+      ...hlsV0Jobs,
+      ...hlsV1Jobs
     ];
     let qi = 0;
-    const next = () => {
-      if (qi >= jobs.length) return;
-      // Yield 100% bandwidth to whichever video the user clicked in Spotlight!
-      if (document.body.classList.contains("why-spotlight-open")) {
-        setTimeout(next, 600);
+    let activeWorkers = 0;
+    const workerCount = 8;
+    const finishOne = () => {
+      activeWorkers--;
+      if (qi >= jobs.length) {
+        if (activeWorkers === 0) {
+          whyIntroStageDone = true;
+          // Immediately transition to downloading ALL remaining video segments to 100% once unlocked!
+          if (whyUnlocked) startFullWhyVideoDownload();
+        }
         return;
       }
+      next();
+    };
+    const next = () => {
+      if (qi >= jobs.length) return;
+      // Yield immediately if user clicks a video into Spotlight before Stage A finishes
+      if (document.body.classList.contains("why-spotlight-open")) {
+        setTimeout(next, 400);
+        return;
+      }
+      activeWorkers++;
       const job = jobs[qi++];
       if (job.kind === "blob") {
         prewarmWhyMedia(job.src, url => {
@@ -1600,13 +1680,13 @@
             const im = new Image(); im.src = url; im.decode?.().catch(() => {});
           }
           if (whyUnlocked) attachCachedWhyAssets();
-          next();
-        });
+          finishOne();
+        }, job.hi);
       } else {
-        warmUrlToHttpCache(job.src).finally(next);
+        warmUrlToHttpCache(job.src, job.hi, job.key || null).finally(finishOne);
       }
     };
-    for (let w = 0; w < 2; w++) next();
+    for (let w = 0; w < workerCount; w++) next();
   }
   function initWhyVideoPreloadObserver() {
     whyPreloadObs?.disconnect();
@@ -1724,8 +1804,9 @@
     document.getElementById("why-tap-gate")?.classList.remove("show");
     document.body.classList.remove("why-intro-locked");
     document.body.classList.add("why-unlocked");
-    // Attach everything already cached during the 16s No Cap song + continue any remaining downloads cleanly!
+    // Attach everything already cached during the 16s No Cap song + kick off full download of ALL videos!
     prefetchAllWhyDuringIntro();
+    startFullWhyVideoDownload();
     initWhyVideoPreloadObserver();
     startSpoilerParticles();
     if (deferAudioIfBlocked) {
