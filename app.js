@@ -1469,7 +1469,7 @@
   }
   function registerCinemaSW() {
     if (!location.protocol.startsWith("http") || !("serviceWorker" in navigator)) return;
-    const swUrl = new URL("sw.js?v=why32", document.baseURI);
+    const swUrl = new URL("sw.js?v=why33", document.baseURI);
     const swScope = new URL("./", document.baseURI).pathname;
     navigator.serviceWorker.register(swUrl.href, { scope: swScope }).catch(() => {});
     try { navigator.storage?.persist?.().catch(() => {}); } catch {}
@@ -2688,7 +2688,7 @@
   function prewarmDanceSpotlight(v) {
     if (!whySpotVid || !v || !v.hls) return;
     if (document.getElementById("why-spotlight")?.classList.contains("open")) return;
-    if (whySpotVid.dataset.prewarmedId === v.id && hlsInstances.has(whySpotVid)) return;
+    if (whySpotVid.dataset.prewarmedId === v.id && (hlsInstances.has(whySpotVid) || whySpotVid.dataset.pendingHls === v.hls)) return;
     ensureHlsLib();
     whySpotVid.muted = true;
     whySpotVid.dataset.prewarmedId = v.id;
@@ -2776,9 +2776,18 @@
         setTimeout(() => ghost.classList.remove("show"), 50);
       }
     };
-    const startAfterSeek = () => {
+    const playSpotSafely = () => {
       if (!sp.classList.contains("open") || WHY_SPOTLIGHT_VIDEOS[whyCurSpotIdx]?.id !== openedId) return;
-      whySpotVid.play().then(hideGhostAfterPaintedFrame).catch(hideGhostAfterPaintedFrame);
+      whySpotVid.play().then(hideGhostAfterPaintedFrame).catch(() => {
+        // Fallback if browser blocks unmuted async playback -> start muted rather than freezing on 0:00!
+        if (!sp.classList.contains("open") || WHY_SPOTLIGHT_VIDEOS[whyCurSpotIdx]?.id !== openedId) return;
+        whySpotVid.muted = true;
+        if (mt) mt.textContent = "🔇";
+        whySpotVid.play().then(hideGhostAfterPaintedFrame).catch(hideGhostAfterPaintedFrame);
+      });
+    };
+    const startAfterSeek = () => {
+      playSpotSafely();
     };
     const syncAndPlayLoaded = () => {
       if (WHY_SPOTLIGHT_VIDEOS[whyCurSpotIdx]?.id !== openedId) return;
@@ -2796,7 +2805,7 @@
       }
     };
 
-    const isPrewarmed = (whySpotVid.dataset.prewarmedId === v.id && hlsInstances.has(whySpotVid));
+    const isPrewarmed = (whySpotVid.dataset.prewarmedId === v.id && (hlsInstances.has(whySpotVid) || whySpotVid.dataset.pendingHls === v.hls));
     whySpotVid.dataset.prewarmedId = "";
     if (isPrewarmed && whySpotVid.readyState >= 1) {
       // Pre-warmed from Click 1 of DON'T CLICK -> play at 0 ms with ZERO decoder cold-start!
@@ -2807,7 +2816,7 @@
       if (!isPrewarmed) attachHlsStream(whySpotVid, v.hls, { startPosition: startT, forSpotlight: true, autoStart: true });
     }
 
-    // Smooth GPU entrance (when entering fullscreen on this click, use centered zoom so resize never janks off-center FLIP!)
+    // Smooth GPU entrance — keep stage opaque at 1 so background videos never bleed through!
     document.body.classList.add("why-spotlight-open");
     stage.classList.remove("is-morphing");
     if (!alreadyOpen && !enteringFs && srcRect && srcRect.width > 20 && dstW > 20) {
@@ -2821,11 +2830,11 @@
       stage.style.transform = alreadyOpen ? "scale(0.95)" : (enteringFs ? "scale(0.90)" : "scale(0.84)");
     }
 
-    sp.classList.add("open");
+    sp.classList.add("open", "is-shown");
     void stage.offsetWidth;
     stage.classList.add("is-morphing");
     requestAnimationFrame(() => {
-      sp.classList.add("is-shown");
+      if (!sp.classList.contains("open")) return;
       stage.style.transform = "translate3d(0, 0, 0) scale(1)";
       stage.style.borderRadius = isFull ? "18px" : "22px";
     });
