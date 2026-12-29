@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>IIM Indore 2027</title>
+  <script>
+    (function () {
+      var p = location.pathname;
+      if (/^\/Study\/.+/i.test(p)) {
+        try { sessionStorage.setItem("study_deep_path", p); } catch (e) {}
+        location.replace("/Study/");
+      } else {
+        location.replace("/Study/");
+      }
+    })();
+  </script>
+</head>
+<body style="background:#140d10;color:#fffaf4;font-family:system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;">
+  <p>Opening IIM Indore 2027…</p>
+</body>
+</html>

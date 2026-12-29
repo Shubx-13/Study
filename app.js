@@ -983,26 +983,67 @@
     el.querySelectorAll("[data-open-ch]").forEach(c => c.addEventListener("click", () => openChapter(c.dataset.openCh, "journey")));
   }
 
-  /* -------------------- CLEAN HISTORY NAVIGATION (ZERO # HASHTAGS IN URL!) -------------------- */
-  const cleanRouteUrl = () => location.pathname + location.search;
-  function parseRouteFromState(histState = history.state) {
+  /* -------------------- CLEAN MULTI-URL ROUTING (ZERO # HASHTAGS · /Study/ ALWAYS = HOME!) -------------------- */
+  const APP_BASE = (() => {
+    const m = location.pathname.match(/^(\/Study)(?:\/|$)/i);
+    if (m) return `${m[1]}/`;
+    return "/";
+  })();
+  const routeUrl = (tab = "today", chId = null) => {
+    if (!location.protocol.startsWith("http")) return location.pathname + location.search;
+    if (chId && CHAPTER_MAP.has(chId)) return `${APP_BASE}chapters/${encodeURIComponent(chId)}/`;
+    if (!tab || tab === "today") return APP_BASE;
+    if (VALID_TABS.includes(tab)) return `${APP_BASE}${tab}/`;
+    return APP_BASE;
+  };
+  const cleanRouteUrl = () => routeUrl(detailChapterId ? detailReturnTab : (state?.activeTab || "today"), detailChapterId);
+  function parsePathRoute(rawPath) {
+    let rel = String(rawPath || location.pathname || "/");
+    if (APP_BASE !== "/" && rel.toLowerCase().startsWith(APP_BASE.toLowerCase())) {
+      rel = rel.slice(APP_BASE.length);
+    } else {
+      rel = rel.replace(/^\/+/, "");
+    }
+    rel = rel.replace(/\/+$/, "").replace(/\/index\.html$/i, "").replace(/^index\.html$/i, "");
+    if (!rel) return { tab: "today", chId: null };
+    const parts = rel.split("/").filter(Boolean);
+    const head = (parts[0] || "").toLowerCase();
+    if (head === "chapters" && parts[1]) {
+      const decId = decodeURIComponent(parts[1]);
+      if (CHAPTER_MAP.has(decId)) return { tab: "chapters", chId: decId };
+    }
+    if (VALID_TABS.includes(head)) return { tab: head, chId: null };
+    return { tab: "today", chId: null };
+  }
+  function parseRouteFromState(histState = history.state, preferPath = false) {
+    try {
+      const deep = sessionStorage.getItem("study_deep_path");
+      if (deep) {
+        sessionStorage.removeItem("study_deep_path");
+        return parsePathRoute(deep);
+      }
+    } catch {}
     const rawHash = (location.hash || "").replace(/^#/, "").trim();
     if (rawHash) {
       const [t, c] = rawHash.split("/");
       if (VALID_TABS.includes(t)) return { tab: t, chId: c && CHAPTER_MAP.has(c) ? c : null };
     }
-    if (histState && VALID_TABS.includes(histState.tab)) {
+    if (!preferPath && histState && VALID_TABS.includes(histState.tab)) {
       return { tab: histState.tab, chId: histState.chId && CHAPTER_MAP.has(histState.chId) ? histState.chId : null };
     }
-    return { tab: state.activeTab, chId: null };
+    // Always derive direct page loads from URL path — NEVER from localStorage state.activeTab!
+    // Bare /Study/ ALWAYS opens Home (Today), /Study/why/ opens Why!
+    return parsePathRoute(location.pathname);
   }
   function pushRoute(tab, chId = null, replace = false) {
-    const cur = history.state;
+    if (!location.protocol.startsWith("http")) return;
     const normCh = chId || null;
-    if (cur && cur.tab === tab && (cur.chId || null) === normCh && !location.hash) return;
+    const targetUrl = routeUrl(tab, normCh);
+    const cur = history.state;
+    if (cur && cur.tab === tab && (cur.chId || null) === normCh && location.pathname === targetUrl && !location.hash) return;
     const nextState = { tab, chId: normCh, appAnchored: true };
-    if (replace) history.replaceState(nextState, "", cleanRouteUrl());
-    else history.pushState(nextState, "", cleanRouteUrl());
+    if (replace) history.replaceState(nextState, "", targetUrl);
+    else history.pushState(nextState, "", targetUrl);
   }
   function firstPendingStage(ch) {
     const st = getChapterStats(ch);
@@ -1358,6 +1399,9 @@
   let whyNoCap = null, whyWavy = null, whySpotVid = null;
   let whyCurPhotoIdx = 0, whyCurSpotIdx = 0;
   let whyFlagClicks = 0, whyFlagTimer = 0;
+  let whyReplayGraceUntil = 0;
+  let whyLastLockToastAt = 0;
+  let wpRampRaf = 0;
   let whyWavyBufferTimer = 0, whyWavyFadeTimer = 0;
   let whyHoverPreviewActive = false;
   let whySpoilerRaf = 0;
@@ -1402,27 +1446,30 @@
   }
   function registerCinemaSW() {
     if (!location.protocol.startsWith("http") || !("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.register("./sw.js?v=why25", { scope: "./" }).catch(() => {});
+    const swUrl = new URL("sw.js?v=why26", document.baseURI);
+    const swScope = new URL("./", document.baseURI).pathname;
+    navigator.serviceWorker.register(swUrl.href, { scope: swScope }).catch(() => {});
     try { navigator.storage?.persist?.().catch(() => {}); } catch {}
   }
   async function loadMediaManifest() {
     if (cinemaManifestCache) return cinemaManifestCache;
     try {
-      const res = await fetch("media-manifest.json?v=why24", { cache: "no-store" });
+      const mUrl = new URL("media-manifest.json?v=why24", document.baseURI);
+      const res = await fetch(mUrl.href, { cache: "no-store" });
       if (!res.ok) return null;
       cinemaManifestCache = await res.json();
       return cinemaManifestCache;
     } catch { return null; }
   }
   async function fetchIntoCacheWithProgress(cache, item, onBytes) {
-    const cleanUrl = new URL(item.url, location.href);
+    const cleanUrl = new URL(item.url, document.baseURI);
     cleanUrl.search = "";
     const existing = await cache.match(cleanUrl.href);
     if (existing) {
       onBytes(item.bytes || 0);
       return true;
     }
-    const res = await fetch(item.url, { cache: "no-cache" });
+    const res = await fetch(cleanUrl.href, { cache: "no-cache" });
     if (!res.ok || res.status !== 200) throw new Error(`HTTP ${res.status}`);
     if (!res.body || typeof res.body.getReader !== "function") {
       const buf = await res.arrayBuffer();
@@ -1482,7 +1529,7 @@
       const missing = [];
       let doneBytes = 0;
       await Promise.all(items.map(async item => {
-        const cleanUrl = new URL(item.url, location.href);
+        const cleanUrl = new URL(item.url, document.baseURI);
         cleanUrl.search = "";
         const hit = await cache.match(cleanUrl.href);
         if (hit) doneBytes += item.bytes || 0;
@@ -1652,7 +1699,40 @@
       .catch(() => { whyBlobInflight.delete(src); onDone?.(null); return null; });
     whyBlobInflight.set(src, p);
   }
-  function ensureLiveWallpaperPlaying() {
+  /* ---- Live Wallpaper Motion Ramp: starts unmistakable 3.6x burst -> smoothly eases down to 1.5x cruising speed! ---- */
+  const WP_BURST_SPEED = 3.6;
+  const WP_CRUISE_SPEED = 1.5;
+  const WP_HOLD_MS = 2000;
+  const WP_DECEL_MS = 1800;
+
+  function runWallpaperCinemaRamp() {
+    const wp = document.getElementById("live-wallpaper-video");
+    if (!wp) return;
+    cancelAnimationFrame(wpRampRaf);
+    wp.defaultMuted = true;
+    wp.muted = true;
+    wp.loop = true;
+    wp.playsInline = true;
+    wp.preload = "auto";
+    wp.playbackRate = WP_BURST_SPEED;
+    if (wp.paused) wp.play?.().catch(() => {});
+    const t0 = performance.now();
+    const step = now => {
+      const elapsed = now - t0;
+      if (elapsed <= WP_HOLD_MS) {
+        wp.playbackRate = WP_BURST_SPEED;
+        wpRampRaf = requestAnimationFrame(step);
+        return;
+      }
+      const p = Math.min(1, (elapsed - WP_HOLD_MS) / WP_DECEL_MS);
+      const easeOut = 1 - Math.pow(1 - p, 3);
+      wp.playbackRate = WP_BURST_SPEED - (WP_BURST_SPEED - WP_CRUISE_SPEED) * easeOut;
+      if (p < 1) wpRampRaf = requestAnimationFrame(step);
+      else { wp.playbackRate = WP_CRUISE_SPEED; wpRampRaf = 0; }
+    };
+    wpRampRaf = requestAnimationFrame(step);
+  }
+  function ensureLiveWallpaperPlaying({ ramp = false } = {}) {
     const wp = document.getElementById("live-wallpaper-video");
     if (!wp) return;
     wp.defaultMuted = true;
@@ -1660,20 +1740,28 @@
     wp.loop = true;
     wp.playsInline = true;
     wp.preload = "auto";
-    wp.playbackRate = document.body.classList.contains("why-active") ? 2.8 : 1.0;
+    if (ramp) { runWallpaperCinemaRamp(); return; }
+    if (!wpRampRaf) wp.playbackRate = WP_CRUISE_SPEED;
     if (wp.paused) wp.play?.().catch(() => {});
   }
   function initLiveWallpaper() {
     const wp = document.getElementById("live-wallpaper-video");
     if (!wp) return;
-    ensureLiveWallpaperPlaying();
-    wp.addEventListener("loadeddata", ensureLiveWallpaperPlaying);
-    wp.addEventListener("canplay", ensureLiveWallpaperPlaying);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) ensureLiveWallpaperPlaying(); });
-    window.addEventListener("pageshow", ensureLiveWallpaperPlaying);
+    let rampedOnce = false;
+    const triggerInitialRamp = () => {
+      if (rampedOnce) { ensureLiveWallpaperPlaying(); return; }
+      if (wp.readyState >= 2) { rampedOnce = true; runWallpaperCinemaRamp(); }
+      else ensureLiveWallpaperPlaying();
+    };
+    triggerInitialRamp();
+    wp.addEventListener("loadeddata", triggerInitialRamp);
+    wp.addEventListener("canplay", triggerInitialRamp);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) ensureLiveWallpaperPlaying({ ramp: true }); });
+    window.addEventListener("pageshow", () => ensureLiveWallpaperPlaying({ ramp: true }));
     const wakeWp = () => {
       ensureLiveWallpaperPlaying();
       if (!wp.paused) {
+        if (!rampedOnce) { rampedOnce = true; runWallpaperCinemaRamp(); }
         document.removeEventListener("pointerdown", wakeWp, true);
         document.removeEventListener("touchstart", wakeWp, true);
       }
@@ -1726,7 +1814,7 @@
     if (hlsLibPromise) return hlsLibPromise;
     hlsLibPromise = new Promise(resolve => {
       const s = document.createElement("script");
-      s.src = "assets/hls.min.js?v=why24";
+      s.src = "assets/hls.min.js?v=why26";
       s.async = true;
       s.onload = () => resolve(window.Hls || null);
       s.onerror = () => resolve(null);
@@ -1743,6 +1831,8 @@
     }
     const idx = activeTileHlsQueue.indexOf(vid);
     if (idx >= 0) activeTileHlsQueue.splice(idx, 1);
+    // CRITICAL: Never leave poster hidden after HLS teardown -> eliminates black tile error forever!
+    vid.closest(".why-vid-tile")?.classList.remove("is-frame-ready", "is-hover-playing");
     if (clearSrc) {
       try { vid.removeAttribute("src"); vid.load(); } catch {}
     }
@@ -1770,8 +1860,9 @@
     }
     delete vid.dataset.pendingHls;
     destroyVideoHls(vid);
+    const maxTileDecoders = window.matchMedia("(hover: hover) and (pointer: fine)").matches ? 7 : 4;
     if (!forSpotlight) {
-      while (activeTileHlsQueue.length >= 4) {
+      while (activeTileHlsQueue.length >= maxTileDecoders) {
         const oldest = activeTileHlsQueue.find(ov => ov !== vid && ov.paused);
         if (!oldest) break;
         destroyVideoHls(oldest);
@@ -1786,8 +1877,8 @@
         abrEwmaDefaultEstimate: 50000000, // 50 Mbps -> ALWAYS lock maximum native quality immediately!
         capLevelToPlayerSize: false,      // Never downscale 2K / 1080p / 60fps inside preview or spotlight!
         preferManagedMediaSource: true,   // Modern iOS 17.1+ / 18 Safari hardware pipeline
-        maxBufferLength: forSpotlight ? 30 : 12,
-        maxMaxBufferLength: forSpotlight ? 60 : 20,
+        maxBufferLength: forSpotlight ? 30 : 6,
+        maxMaxBufferLength: forSpotlight ? 60 : 12,
         backBufferLength: 30,
         lowLatencyMode: false,
         enableWorker: true
@@ -1963,8 +2054,22 @@
   function initWhyVideoPreloadObserver() {
     whyPreloadObs?.disconnect();
     attachCachedWhyAssets();
-    // Do NOT open 4 concurrent background MSE streams (starves clicked Spotlight video on slower links!)
-    // Tiles attach lazily on hover/click straight from pre-warmed HTTP cache (0ms poster already visible!).
+    // When full offline cache is ready on desktop, silently pre-decode frame 0 as tiles approach viewport -> ZERO thumbnail gap on hover/click!
+    const canHover = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+    if (!canHover || cinemaCacheState.status !== "ready" || typeof IntersectionObserver === "undefined") return;
+    whyPreloadObs = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        const tile = e.target;
+        if (tile.classList.contains("is-spoiler-locked")) continue;
+        const vid = tile.querySelector("video");
+        if (vid && tile.dataset.hls && !hlsInstances.has(vid)) {
+          attachHlsStream(vid, tile.dataset.hls, { startPosition: 0, autoStart: true });
+        }
+        whyPreloadObs?.unobserve(tile);
+      }
+    }, { rootMargin: "360px 0px" });
+    document.querySelectorAll("#view-why .why-vid-tile").forEach(t => whyPreloadObs.observe(t));
   }
 
   const WHY_WAVY_VOL = 0.55;      // Calm background music volume
@@ -2198,13 +2303,19 @@
     };
     whySpoilerRaf = requestAnimationFrame(tick);
   }
-  function paintGhostCanvas(vid, canvas, posterSrc = null) {
+  function paintGhostCanvas(vid, canvas, posterSrc = null, posterImgEl = null) {
     try {
       if (!canvas) return false;
       if (vid && vid.videoWidth && vid.videoHeight && vid.readyState >= 2) {
         canvas.width = vid.videoWidth;
         canvas.height = vid.videoHeight;
         canvas.getContext("2d").drawImage(vid, 0, 0, canvas.width, canvas.height);
+        return true;
+      }
+      if (posterImgEl && posterImgEl.complete && posterImgEl.naturalWidth > 0) {
+        canvas.width = posterImgEl.naturalWidth;
+        canvas.height = posterImgEl.naturalHeight;
+        canvas.getContext("2d").drawImage(posterImgEl, 0, 0, canvas.width, canvas.height);
         return true;
       }
       if (posterSrc) {
@@ -2279,10 +2390,11 @@
     pauseWhyWavyNow();
     sp.classList.toggle("is-full-morph", isFull);
 
-    // Paint live card frame (or crisp WebP poster!) onto canvas ON TOP (z-index 3) BEFORE video loads — ZERO black frame ever!
+    // Paint live card frame (or synchronous loaded poster <img>!) onto canvas ON TOP (z-index 3) — ZERO black frame or async flash!
     let hasGhost = false;
     if (ghost) {
-      if (!v.noGhost && !alreadyOpen) hasGhost = paintGhostCanvas(originVid, ghost, v.thumb);
+      const originPosterEl = originTile?.querySelector(".why-tile-poster");
+      if (!v.noGhost && !alreadyOpen) hasGhost = paintGhostCanvas(originVid, ghost, v.thumb, originPosterEl);
       ghost.classList.toggle("show", hasGhost);
     }
 
@@ -2403,7 +2515,7 @@
   function whyVidTileHTML(v) {
     const allIdx = WHY_ALL_VIDEOS.findIndex(x => x.id === v.id);
     const thumbSrc = v.thumb ? (whyBlobCache.get(v.thumb) || v.thumb) : "";
-    const posterOverlay = thumbSrc ? `<img class="why-tile-poster" src="${thumbSrc}" alt="" decoding="async" />` : "";
+    const posterOverlay = thumbSrc ? `<img class="why-tile-poster" src="${thumbSrc}" data-raw-src="${v.thumb}" alt="" loading="eager" decoding="async" onerror="if(this.dataset.rawSrc && this.src!==this.dataset.rawSrc && !this.dataset.retried){this.dataset.retried='1';this.src=this.dataset.rawSrc;}" />` : "";
     const spoilerHtml = v.spoiler ? `
       <div class="why-spoiler-cover">
         <canvas class="why-spoiler-canvas" aria-hidden="true"></canvas>
@@ -2612,7 +2724,9 @@
       if (rf && !document.fullscreenElement) { try { Promise.resolve(rf.call(document.documentElement)).catch(() => {}); } catch {} }
       beginNoCapSequence();
     });
-    el.querySelector("#why-mgmt-replay").addEventListener("click", () => replayWhyNoCapIntro());
+    const mgmtBtn = el.querySelector("#why-mgmt-replay");
+    ["pointerdown", "mousedown", "touchstart"].forEach(evt => mgmtBtn.addEventListener(evt, e => e.stopPropagation()));
+    mgmtBtn.addEventListener("click", e => { e.stopPropagation(); replayWhyNoCapIntro(); });
     el.querySelector("#why-back-today").addEventListener("click", () => switchTab("today"));
     el.querySelector("#why-closing-back").addEventListener("click", () => switchTab("today"));
     const muteBtn = el.querySelector("#why-mute-btn");
@@ -2651,16 +2765,30 @@
         if (wtTime) wtTime.textContent = `${fmtMMSS(rel)} / ${fmtMMSS(dur)}`;
         if (bPp) bPp.textContent = vid.paused ? "▶" : "❚❚";
       };
+      const revealFrameIfReal = () => {
+        if (!vid.paused && vid.readyState >= 2 && vid.videoWidth > 0) tile.classList.add("is-frame-ready");
+      };
       vid.addEventListener("loadedmetadata", updateInlineScrub);
-      vid.addEventListener("play", () => {
+      vid.addEventListener("playing", () => {
         if (bPp) bPp.textContent = "❚❚";
         if (typeof vid.requestVideoFrameCallback === "function") {
-          vid.requestVideoFrameCallback(() => tile.classList.add("is-frame-ready"));
+          vid.requestVideoFrameCallback(revealFrameIfReal);
         } else {
+          revealFrameIfReal();
+        }
+      });
+      vid.addEventListener("timeupdate", () => {
+        if (!vid.paused && vid.readyState >= 2 && vid.videoWidth > 0 && !tile.classList.contains("is-frame-ready")) {
           tile.classList.add("is-frame-ready");
         }
       });
-      vid.addEventListener("pause", () => { if (bPp) bPp.textContent = "▶"; });
+      ["emptied", "error", "abort"].forEach(evt => {
+        vid.addEventListener(evt, () => tile.classList.remove("is-frame-ready"));
+      });
+      vid.addEventListener("pause", () => {
+        if (bPp) bPp.textContent = "▶";
+        if (vid.readyState < 2 || vid.videoWidth === 0) tile.classList.remove("is-frame-ready");
+      });
       vid.addEventListener("timeupdate", () => {
         if (clipE != null && vid.currentTime >= clipE) vid.currentTime = minT;
         updateInlineScrub();
@@ -2832,14 +2960,14 @@
       closeWhyLightbox();
       closeWhySpotlight();
       pauseWhyWavyNow();
+      whyReplayGraceUntil = performance.now() + 1400;
       whyIntroLocked = true;
       whyUnlocked = false;
       whyFlagClicks = 0;
       document.body.classList.add("why-intro-locked");
       document.body.classList.remove("why-unlocked");
       window.scrollTo({ top: 0, behavior: "smooth" });
-      const wp = document.getElementById("live-wallpaper-video");
-      if (wp) { wp.loop = true; wp.playbackRate = 2.8; wp.play?.().catch(() => {}); }
+      runWallpaperCinemaRamp();
       const rf = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
       if (rf && !document.fullscreenElement) { try { Promise.resolve(rf.call(document.documentElement)).catch(() => {}); } catch {} }
       beginNoCapSequence();
@@ -2856,13 +2984,19 @@
       }
     }, { passive: true });
 
-    // Strict No Cap lock: disable left click, right click, middle click, touch & scroll everywhere EXCEPT Indian flag!
+    // Strict No Cap lock: disable interaction everywhere EXCEPT Indian flag & MANAGEMENT replay trigger (ZERO toast spam on replay!)
     const isIntroAllowedTarget = t => {
       if (!t || !(t instanceof Element)) return false;
-      if (t.closest("#why-flag-unlock")) return true;
+      if (t.closest("#why-flag-unlock") || t.closest("#why-mgmt-replay")) return true;
       const gate = document.getElementById("why-tap-gate");
       if (gate?.classList.contains("show") && t.closest("#why-tap-gate")) return true;
       return false;
+    };
+    const showIntroLockToastOnce = (msg) => {
+      const now = performance.now();
+      if (now < whyReplayGraceUntil || (now - whyLastLockToastAt) < 3500) return;
+      whyLastLockToastAt = now;
+      showToast(msg);
     };
     const introInputGuard = e => {
       if (!whyIntroLocked || !document.body.classList.contains("why-active")) return;
@@ -2870,8 +3004,9 @@
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation?.();
-      if (e.type === "click" || e.type === "contextmenu") {
-        showToast("Just wait till the No Cap intro gets over — then only you can interact ♥");
+      // Only remind user when trying to navigate/right-click after replay grace expires — never on MANAGEMENT press!
+      if (e.type === "contextmenu") {
+        showIntroLockToastOnce("Just wait till the No Cap intro gets over — then only you can interact ♥");
       }
     };
     ["contextmenu", "pointerdown", "mousedown", "mouseup", "click", "auxclick", "dblclick", "touchstart", "wheel", "touchmove"].forEach(evt => {
@@ -2903,8 +3038,9 @@
         else if (e.key === "ArrowRight") whySpotVid.currentTime = Math.min(maxT, whySpotVid.currentTime + 5);
         return;
       }
-      if (whyIntroLocked && ["ArrowDown", "ArrowUp", "PageDown", "PageUp", " ", "End", "Home"].includes(e.key)) {
+      if (whyIntroLocked && ["ArrowDown", "ArrowUp", "PageDown", "PageUp", " ", "End", "Home", "Escape"].includes(e.key)) {
         e.preventDefault();
+        showIntroLockToastOnce("Just wait till the No Cap intro gets over — then only you can interact ♥");
       }
     });
   }
@@ -2935,8 +3071,8 @@
     window.scrollTo(0, 0);
     // Preload hero Villa portrait quietly during No Cap so it paints zero-flicker when scrolled!
     const villaPre = new Image(); villaPre.src = "assets/why/villa.webp";
-    // Live campus wallpaper at 2.8x looping!
-    ensureLiveWallpaperPlaying();
+    // Unmistakable 3.6x live campus burst -> smoothly eases down to 1.5x!
+    ensureLiveWallpaperPlaying({ ramp: true });
     const fromInit = Boolean(opts.fromInit);
     if (!fromInit) {
       const rf = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
@@ -2958,7 +3094,7 @@
     whyHoverPreviewActive = false;
     whyFlagClicks = 0;
     const wp = document.getElementById("live-wallpaper-video");
-    if (wp) wp.playbackRate = 1.0;
+    if (wp) ensureLiveWallpaperPlaying({ ramp: false });
     if (whyNoCap) { whyNoCap.pause(); whyNoCap.currentTime = 0; }
     if (whyWavy) { whyWavy.pause(); whyWavy.currentTime = 0; }
     document.querySelectorAll("#view-why .why-vid-tile video").forEach(v => {
@@ -3053,11 +3189,11 @@
 
   window.addEventListener("popstate", e => {
     if (whyIntroLocked && document.body.classList.contains("why-active")) {
-      history.pushState({ tab: "why", chId: null, appAnchored: true }, "", cleanRouteUrl());
+      history.pushState({ tab: "why", chId: null, appAnchored: true }, "", routeUrl("why"));
       showToast("Just wait till the No Cap intro gets over — then only you can go back ♥");
       return;
     }
-    const r = parseRouteFromState(e.state);
+    const r = parseRouteFromState(e.state, true);
     if (r.chId) openChapter(r.chId, r.tab, null, { fromHistory: true });
     else switchTab(r.tab || "today", { fromHistory: true, scrollTop: false });
   });
@@ -3176,23 +3312,19 @@
   });
   setInterval(() => { if (state.settings.glassMode === "dynamic") applyGlassVars(); }, 60000);
 
-  const initRoute = parseRouteFromState();
+  const initRoute = parseRouteFromState(null, true);
   state.activeTab = initRoute.tab;
   applyGlassVars(); renderAll(); initLiveWallpaper();
   const bootAfterCache = () => {
     if (initRoute.chId) {
-      history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
-      if (initRoute.tab !== "today") pushRoute(initRoute.tab, null, false);
-      openChapter(initRoute.chId, initRoute.tab);
+      pushRoute(initRoute.tab, initRoute.chId, true);
+      openChapter(initRoute.chId, initRoute.tab, null, { fromHistory: true });
     } else if (initRoute.tab === "why") {
-      history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
-      history.pushState({ tab: "why", chId: null, appAnchored: true }, "", cleanRouteUrl());
+      // Keep clean standalone /Study/why/ URL in the address bar (ZERO #hashtags, separate from /Study/ home!)
+      pushRoute("why", null, true);
       enterWhy({ fromInit: true });
-    } else if (initRoute.tab !== "today") {
-      history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
-      pushRoute(initRoute.tab, null, false);
     } else {
-      history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
+      pushRoute(initRoute.tab, null, true);
     }
     document.documentElement.classList.remove("pre-why");
   };
