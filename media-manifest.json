@@ -1,0 +1,1122 @@
+{
+    "version":  "v24",
+    "totalBytes":  153817574,
+    "count":  223,
+    "items":  [
+                  {
+                      "url":  "assets/iim-indore-wallpaper.webp",
+                      "bytes":  1208972,
+                      "group":  "wallpaper"
+                  },
+                  {
+                      "url":  "assets/iim-indore-portrait.webp",
+                      "bytes":  788382,
+                      "group":  "wallpaper"
+                  },
+                  {
+                      "url":  "assets/iim-indore-live.mp4",
+                      "bytes":  4636838,
+                      "group":  "wallpaper"
+                  },
+                  {
+                      "url":  "assets/why/no-cap.mp3",
+                      "bytes":  411287,
+                      "group":  "audio"
+                  },
+                  {
+                      "url":  "assets/why/wavy.mp3",
+                      "bytes":  1679945,
+                      "group":  "audio"
+                  },
+                  {
+                      "url":  "assets/hls.min.js",
+                      "bytes":  624760,
+                      "group":  "engine"
+                  },
+                  {
+                      "url":  "assets/why/thumbs/reflection.webp",
+                      "bytes":  362758,
+                      "group":  "poster"
+                  },
+                  {
+                      "url":  "assets/why/thumbs/1-vs-1lac.webp",
+                      "bytes":  154362,
+                      "group":  "poster"
+                  },
+                  {
+                      "url":  "assets/why/thumbs/real-strength.webp",
+                      "bytes":  92610,
+                      "group":  "poster"
+                  },
+                  {
+                      "url":  "assets/why/thumbs/win.webp",
+                      "bytes":  74038,
+                      "group":  "poster"
+                  },
+                  {
+                      "url":  "assets/why/thumbs/swapna.webp",
+                      "bytes":  78094,
+                      "group":  "poster"
+                  },
+                  {
+                      "url":  "assets/why/thumbs/ap-50million.webp",
+                      "bytes":  61846,
+                      "group":  "poster"
+                  },
+                  {
+                      "url":  "assets/why/villa.webp",
+                      "bytes":  247248,
+                      "group":  "photo"
+                  },
+                  {
+                      "url":  "assets/why/mountain.webp",
+                      "bytes":  99278,
+                      "group":  "photo"
+                  },
+                  {
+                      "url":  "assets/why/trophy.webp",
+                      "bytes":  802046,
+                      "group":  "photo"
+                  },
+                  {
+                      "url":  "assets/why/foundation-day.webp",
+                      "bytes":  107794,
+                      "group":  "photo"
+                  },
+                  {
+                      "url":  "assets/why/podium.webp",
+                      "bytes":  135382,
+                      "group":  "photo"
+                  },
+                  {
+                      "url":  "assets/why/butterfly-effect.webp",
+                      "bytes":  930624,
+                      "group":  "photo"
+                  },
+                  {
+                      "url":  "assets/why/flower-bicycle.webp",
+                      "bytes":  123158,
+                      "group":  "photo"
+                  },
+                  {
+                      "url":  "assets/why/iim-badminton-2.webp",
+                      "bytes":  269394,
+                      "group":  "photo"
+                  },
+                  {
+                      "url":  "assets/why/iim-badminton-1.webp",
+                      "bytes":  104614,
+                      "group":  "photo"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/master.m3u8",
+                      "bytes":  113,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/prog.m3u8",
+                      "bytes":  1037,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/init.mp4",
+                      "bytes":  1424,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg000.m4s",
+                      "bytes":  685355,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg001.m4s",
+                      "bytes":  841306,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg002.m4s",
+                      "bytes":  838086,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg003.m4s",
+                      "bytes":  809818,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg004.m4s",
+                      "bytes":  785469,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg005.m4s",
+                      "bytes":  767198,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg006.m4s",
+                      "bytes":  836703,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg007.m4s",
+                      "bytes":  780898,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg008.m4s",
+                      "bytes":  793072,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg009.m4s",
+                      "bytes":  739250,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg010.m4s",
+                      "bytes":  763616,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg011.m4s",
+                      "bytes":  814717,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg012.m4s",
+                      "bytes":  762247,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg013.m4s",
+                      "bytes":  822343,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg014.m4s",
+                      "bytes":  741157,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg015.m4s",
+                      "bytes":  753932,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg016.m4s",
+                      "bytes":  817228,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg017.m4s",
+                      "bytes":  755540,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg018.m4s",
+                      "bytes":  768631,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg019.m4s",
+                      "bytes":  791503,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg020.m4s",
+                      "bytes":  734289,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg021.m4s",
+                      "bytes":  843504,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg022.m4s",
+                      "bytes":  724900,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg023.m4s",
+                      "bytes":  738524,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg024.m4s",
+                      "bytes":  791191,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg025.m4s",
+                      "bytes":  774762,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg026.m4s",
+                      "bytes":  756624,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg027.m4s",
+                      "bytes":  731679,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg028.m4s",
+                      "bytes":  754369,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/reflection/hq/seg029.m4s",
+                      "bytes":  736960,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/master.m3u8",
+                      "bytes":  113,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/prog.m3u8",
+                      "bytes":  979,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/init.mp4",
+                      "bytes":  1376,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg000.m4s",
+                      "bytes":  1435410,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg001.m4s",
+                      "bytes":  714963,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg002.m4s",
+                      "bytes":  1879126,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg003.m4s",
+                      "bytes":  1115650,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg004.m4s",
+                      "bytes":  981538,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg005.m4s",
+                      "bytes":  1008336,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg006.m4s",
+                      "bytes":  1635178,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg007.m4s",
+                      "bytes":  1287890,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg008.m4s",
+                      "bytes":  897947,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg009.m4s",
+                      "bytes":  1523435,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg010.m4s",
+                      "bytes":  1111515,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg011.m4s",
+                      "bytes":  1211472,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg012.m4s",
+                      "bytes":  1372855,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg013.m4s",
+                      "bytes":  996701,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg014.m4s",
+                      "bytes":  1308551,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg015.m4s",
+                      "bytes":  1238157,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg016.m4s",
+                      "bytes":  1286534,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg017.m4s",
+                      "bytes":  1216314,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg018.m4s",
+                      "bytes":  1155621,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg019.m4s",
+                      "bytes":  1359485,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg020.m4s",
+                      "bytes":  1090897,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg021.m4s",
+                      "bytes":  999263,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg022.m4s",
+                      "bytes":  1489203,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg023.m4s",
+                      "bytes":  1193107,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg024.m4s",
+                      "bytes":  972660,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg025.m4s",
+                      "bytes":  935762,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg026.m4s",
+                      "bytes":  691126,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/1vs1/hq/seg027.m4s",
+                      "bytes":  356735,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/master.m3u8",
+                      "bytes":  112,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/prog.m3u8",
+                      "bytes":  979,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/init.mp4",
+                      "bytes":  1396,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg000.m4s",
+                      "bytes":  649777,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg001.m4s",
+                      "bytes":  709884,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg002.m4s",
+                      "bytes":  540426,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg003.m4s",
+                      "bytes":  562566,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg004.m4s",
+                      "bytes":  609498,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg005.m4s",
+                      "bytes":  564145,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg006.m4s",
+                      "bytes":  554948,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg007.m4s",
+                      "bytes":  632561,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg008.m4s",
+                      "bytes":  639513,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg009.m4s",
+                      "bytes":  563859,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg010.m4s",
+                      "bytes":  612199,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg011.m4s",
+                      "bytes":  556099,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg012.m4s",
+                      "bytes":  574332,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg013.m4s",
+                      "bytes":  644908,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg014.m4s",
+                      "bytes":  576325,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg015.m4s",
+                      "bytes":  555653,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg016.m4s",
+                      "bytes":  623474,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg017.m4s",
+                      "bytes":  557523,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg018.m4s",
+                      "bytes":  620781,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg019.m4s",
+                      "bytes":  595824,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg020.m4s",
+                      "bytes":  534577,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg021.m4s",
+                      "bytes":  623388,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg022.m4s",
+                      "bytes":  619967,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg023.m4s",
+                      "bytes":  647002,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg024.m4s",
+                      "bytes":  573449,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg025.m4s",
+                      "bytes":  551416,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg026.m4s",
+                      "bytes":  635353,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/real/hq/seg027.m4s",
+                      "bytes":  148055,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/master.m3u8",
+                      "bytes":  112,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/prog.m3u8",
+                      "bytes":  1008,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/init.mp4",
+                      "bytes":  1660,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg000.m4s",
+                      "bytes":  1044035,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg001.m4s",
+                      "bytes":  932205,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg002.m4s",
+                      "bytes":  1013964,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg003.m4s",
+                      "bytes":  943490,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg004.m4s",
+                      "bytes":  839178,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg005.m4s",
+                      "bytes":  958542,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg006.m4s",
+                      "bytes":  889867,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg007.m4s",
+                      "bytes":  825749,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg008.m4s",
+                      "bytes":  965499,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg009.m4s",
+                      "bytes":  750428,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg010.m4s",
+                      "bytes":  707103,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg011.m4s",
+                      "bytes":  753320,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg012.m4s",
+                      "bytes":  1209915,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg013.m4s",
+                      "bytes":  807429,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg014.m4s",
+                      "bytes":  847379,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg015.m4s",
+                      "bytes":  900468,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg016.m4s",
+                      "bytes":  869274,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg017.m4s",
+                      "bytes":  858040,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg018.m4s",
+                      "bytes":  909427,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg019.m4s",
+                      "bytes":  855885,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg020.m4s",
+                      "bytes":  761909,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg021.m4s",
+                      "bytes":  742084,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg022.m4s",
+                      "bytes":  954403,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg023.m4s",
+                      "bytes":  866985,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg024.m4s",
+                      "bytes":  879541,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg025.m4s",
+                      "bytes":  774058,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg026.m4s",
+                      "bytes":  753058,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg027.m4s",
+                      "bytes":  823497,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/win/hq/seg028.m4s",
+                      "bytes":  480397,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/master.m3u8",
+                      "bytes":  113,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/prog.m3u8",
+                      "bytes":  1008,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/init.mp4",
+                      "bytes":  1663,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg000.m4s",
+                      "bytes":  895755,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg001.m4s",
+                      "bytes":  828084,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg002.m4s",
+                      "bytes":  749653,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg003.m4s",
+                      "bytes":  827718,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg004.m4s",
+                      "bytes":  764458,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg005.m4s",
+                      "bytes":  811125,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg006.m4s",
+                      "bytes":  720892,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg007.m4s",
+                      "bytes":  850031,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg008.m4s",
+                      "bytes":  734586,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg009.m4s",
+                      "bytes":  804426,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg010.m4s",
+                      "bytes":  761824,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg011.m4s",
+                      "bytes":  784404,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg012.m4s",
+                      "bytes":  804038,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg013.m4s",
+                      "bytes":  780800,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg014.m4s",
+                      "bytes":  763184,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg015.m4s",
+                      "bytes":  852427,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg016.m4s",
+                      "bytes":  774378,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg017.m4s",
+                      "bytes":  762504,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg018.m4s",
+                      "bytes":  717878,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg019.m4s",
+                      "bytes":  902616,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg020.m4s",
+                      "bytes":  752779,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg021.m4s",
+                      "bytes":  804208,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg022.m4s",
+                      "bytes":  770021,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg023.m4s",
+                      "bytes":  773656,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg024.m4s",
+                      "bytes":  751331,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg025.m4s",
+                      "bytes":  850239,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg026.m4s",
+                      "bytes":  776252,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg027.m4s",
+                      "bytes":  730878,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/swapna/hq/seg028.m4s",
+                      "bytes":  99104,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/master.m3u8",
+                      "bytes":  112,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/prog.m3u8",
+                      "bytes":  805,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/init.mp4",
+                      "bytes":  1380,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg000.m4s",
+                      "bytes":  365286,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg001.m4s",
+                      "bytes":  311202,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg002.m4s",
+                      "bytes":  345863,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg003.m4s",
+                      "bytes":  310366,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg004.m4s",
+                      "bytes":  335078,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg005.m4s",
+                      "bytes":  264978,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg006.m4s",
+                      "bytes":  313512,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg007.m4s",
+                      "bytes":  332122,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg008.m4s",
+                      "bytes":  313533,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg009.m4s",
+                      "bytes":  325455,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg010.m4s",
+                      "bytes":  307273,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg011.m4s",
+                      "bytes":  331908,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg012.m4s",
+                      "bytes":  324464,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg013.m4s",
+                      "bytes":  279337,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg014.m4s",
+                      "bytes":  334107,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg015.m4s",
+                      "bytes":  319670,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg016.m4s",
+                      "bytes":  337167,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg017.m4s",
+                      "bytes":  296223,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg018.m4s",
+                      "bytes":  326332,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg019.m4s",
+                      "bytes":  335198,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg020.m4s",
+                      "bytes":  287602,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/ap50m/hq/seg021.m4s",
+                      "bytes":  229949,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/master.m3u8",
+                      "bytes":  112,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/prog.m3u8",
+                      "bytes":  602,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/init.mp4",
+                      "bytes":  1374,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/seg000.m4s",
+                      "bytes":  1114714,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/seg001.m4s",
+                      "bytes":  1051517,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/seg002.m4s",
+                      "bytes":  1023468,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/seg003.m4s",
+                      "bytes":  1001096,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/seg004.m4s",
+                      "bytes":  997126,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/seg005.m4s",
+                      "bytes":  983358,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/seg006.m4s",
+                      "bytes":  963699,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/seg007.m4s",
+                      "bytes":  988639,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/seg008.m4s",
+                      "bytes":  993805,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/seg009.m4s",
+                      "bytes":  971714,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/seg010.m4s",
+                      "bytes":  959152,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/seg011.m4s",
+                      "bytes":  995946,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/seg012.m4s",
+                      "bytes":  967520,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/seg013.m4s",
+                      "bytes":  947587,
+                      "group":  "video"
+                  },
+                  {
+                      "url":  "assets/why/hls/dance/hq/seg014.m4s",
+                      "bytes":  806518,
+                      "group":  "video"
+                  }
+              ]
+}

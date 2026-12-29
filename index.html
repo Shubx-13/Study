@@ -4,30 +4,57 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#140d10" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <title>IIM Indore 2027 — Revision Cycle</title>
-  <link rel="icon" type="image/x-icon" href="favicon.ico?v=why23" />
-  <link rel="shortcut icon" type="image/x-icon" href="favicon.ico?v=why23" />
-  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon.png?v=why23" />
-  <link rel="icon" type="image/png" sizes="128x128" href="assets/favicon.png?v=why23" />
-  <link rel="apple-touch-icon" sizes="180x180" href="assets/favicon.png?v=why23" />
+  <link rel="icon" type="image/x-icon" href="favicon.ico?v=why24" />
+  <link rel="shortcut icon" type="image/x-icon" href="favicon.ico?v=why24" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon.png?v=why24" />
+  <link rel="icon" type="image/png" sizes="128x128" href="assets/favicon.png?v=why24" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/favicon.png?v=why24" />
   <link rel="preload" as="image" href="assets/iim-indore-wallpaper.webp" fetchpriority="high" />
+  <link rel="preload" as="image" href="assets/iim-indore-portrait.webp" media="(max-width: 760px)" fetchpriority="high" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Newsreader:ital,opsz,wght@0,6..72,400..500;1,6..72,400..500&display=swap" rel="stylesheet" />
-  <script>if (location.hash.startsWith("#why") || (history.state && history.state.tab === "why")) document.documentElement.classList.add("pre-why");</script>
-  <link rel="stylesheet" href="styles.css?v=why23" />
+  <script>
+    if (location.hash.startsWith("#why") || (history.state && history.state.tab === "why")) document.documentElement.classList.add("pre-why");
+    try {
+      if (location.protocol.startsWith("http") && !navigator.connection?.saveData && localStorage.getItem("cinema_cache_v24") !== "1") {
+        document.documentElement.classList.add("needs-cinema-load");
+      }
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="styles.css?v=why24" />
 </head>
 <body data-mood="balanced" data-glass="frosted">
+  <!-- First-Load Apple Liquid Glass Cinema Preloader (Caches 100% Max-Quality Media Once -> 0 ms Lag Forever!) -->
+  <div id="cinema-loader" class="cinema-loader" role="dialog" aria-label="Loading high quality media">
+    <div class="cinema-loader-card">
+      <div class="cl-avatar"><img src="assets/favicon.png" alt="Shubham" /></div>
+      <h2 class="cl-title">Preparing Cinema Quality</h2>
+      <p class="cl-sub">Caching full-quality wallpaper, audio, 4K photos &amp; 2K/1080p videos once on this device — zero lag every visit after.</p>
+      <div class="cl-bar-track"><div class="cl-bar-fill" id="cl-bar-fill"></div></div>
+      <div class="cl-stats">
+        <span id="cl-pct">0%</span>
+        <span id="cl-mb">0.0 / -- MB</span>
+      </div>
+      <div class="cl-stage" id="cl-stage">Starting offline cache…</div>
+      <button class="cl-skip" id="cl-skip-btn" type="button">Enter now (finish in background)</button>
+      <div class="cl-note">Only runs once per device. Repeat opens are instant.</div>
+    </div>
+  </div>
+
   <!-- Single Lightweight Always-Live IIM Indore Wallpaper -->
   <div class="wallpaper-layer" aria-hidden="true">
     <img class="wallpaper-poster" src="assets/iim-indore-wallpaper.webp" alt="" />
-    <img class="wallpaper-portrait-bg" src="assets/iim-indore-portrait.jpg" alt="" />
+    <img class="wallpaper-portrait-bg" src="assets/iim-indore-portrait.webp" alt="" />
     <video class="wallpaper-video" id="live-wallpaper-video" src="assets/iim-indore-live.mp4" poster="assets/iim-indore-wallpaper.webp" autoplay loop muted playsinline preload="auto"></video>
   </div>
   <div class="wallpaper-scrim" aria-hidden="true"></div>
 
   <!-- Full-bleed A4 Portrait Print Background (PDF / Print only) -->
-  <img class="print-wallpaper-bg" src="assets/iim-indore-portrait.jpg" alt="" aria-hidden="true" />
+  <img class="print-wallpaper-bg" src="assets/iim-indore-portrait.webp" alt="" aria-hidden="true" />
   <canvas id="confetti-canvas" aria-hidden="true"></canvas>
 
   <div class="app-shell">
@@ -160,7 +187,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="data.js?v=why23" defer></script>
-  <script src="app.js?v=why23" defer></script>
+  <script src="data.js?v=why24" defer></script>
+  <script src="app.js?v=why24" defer></script>
 </body>
 </html>

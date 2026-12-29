@@ -896,12 +896,16 @@
             <div class="gc-slider"><label>Blur <span id="gc-b-lbl">${state.settings.glassBlur ?? 5}px</span></label><input type="range" id="gc-blur" min="0" max="28" step="1" value="${state.settings.glassBlur ?? 5}"/></div>
           </div>
         </div>
-        <div class="panel-card glass"><h3>Backup & Data</h3><div class="data-actions">
-          <button class="btn btn-primary btn-sm" id="d-exp-json">Export Backup JSON</button>
-          <button class="btn btn-glass btn-sm" id="d-imp-json">Import Backup</button>
-          <button class="btn btn-glass btn-sm" id="d-exp-csv">Export CSV / Excel</button>
-          <button class="btn btn-danger btn-sm" id="d-reset">Reset Progress</button>
-        </div></div>
+        <div class="panel-card glass"><h3>Backup &amp; Offline Cache</h3>
+          <div id="cache-status-pill" class="cache-status-pill is-pending">Checking offline cinema cache…</div>
+          <div class="data-actions">
+            <button class="btn btn-primary btn-sm" id="d-exp-json">Export Backup JSON</button>
+            <button class="btn btn-glass btn-sm" id="d-imp-json">Import Backup</button>
+            <button class="btn btn-glass btn-sm" id="d-exp-csv">Export CSV / Excel</button>
+            <button class="btn btn-glass btn-sm" id="d-cache-redl">Re-download Media Cache</button>
+            <button class="btn btn-danger btn-sm" id="d-reset">Reset Progress</button>
+          </div>
+        </div>
       </div>`;
 
     const syncModeBtns = () => el.querySelectorAll("[data-gm]").forEach(x => {
@@ -936,6 +940,8 @@
     el.querySelector("#d-exp-json").addEventListener("click", exportJSON);
     el.querySelector("#d-imp-json").addEventListener("click", () => document.getElementById("json-file-input").click());
     el.querySelector("#d-exp-csv").addEventListener("click", exportCSV);
+    el.querySelector("#d-cache-redl")?.addEventListener("click", () => redownloadCinemaCache());
+    updateCacheStatusUI();
     el.querySelector("#d-reset").addEventListener("click", () => {
       if (confirm("Reset ALL progress back to your clean 1 Jan baseline (Percentage videos 8/8)?")) {
         localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(LEGACY_KEY_V6); localStorage.removeItem(LEGACY_KEY_V5); localStorage.removeItem(LEGACY_KEY_V4);
@@ -1358,9 +1364,263 @@
   let whyWakeAudioFn = null;
   let whyPreloadObs = null;
   let whyIntroPrefetchRunning = false;
+  let whyPrefetchGen = 0;
   let whyMusicPreloadPromise = null;
   const whyBlobCache = new Map();
   const whyBlobInflight = new Map();
+
+  /* -------------------- PERMANENT OFFLINE CACHE + APPLE CINEMA PRELOADER (v24) -------------------- */
+  const MEDIA_CACHE_NAME = "study-media-v24";
+  const CACHE_FLAG_KEY = "cinema_cache_v24";
+  let cinemaCacheState = { status: "checking", cachedBytes: 0, totalBytes: 0, cachedCount: 0, totalCount: 0 };
+  let cinemaManifestCache = null;
+  let cinemaFillPromise = null;
+
+  function formatMB(bytes) {
+    return `${(Math.max(0, bytes) / 1048576).toFixed(1)} MB`;
+  }
+  function updateCacheStatusUI() {
+    const pill = document.getElementById("cache-status-pill");
+    if (!pill) return;
+    if (!location.protocol.startsWith("http")) {
+      pill.className = "cache-status-pill is-pending";
+      pill.textContent = "Local mode — full cache runs on GitHub Pages";
+      return;
+    }
+    if (cinemaCacheState.status === "ready") {
+      pill.className = "cache-status-pill";
+      pill.textContent = `✓ ${formatMB(cinemaCacheState.cachedBytes || cinemaCacheState.totalBytes)} cached offline · Zero-lag max quality`;
+    } else if (cinemaCacheState.status === "loading") {
+      const pctTxt = cinemaCacheState.totalBytes > 0 ? Math.round((cinemaCacheState.cachedBytes / cinemaCacheState.totalBytes) * 100) : 0;
+      pill.className = "cache-status-pill is-pending";
+      pill.textContent = `Caching offline… ${pctTxt}% (${formatMB(cinemaCacheState.cachedBytes)} / ${formatMB(cinemaCacheState.totalBytes)})`;
+    } else {
+      pill.className = "cache-status-pill is-pending";
+      pill.textContent = "Offline cinema cache not complete yet";
+    }
+  }
+  function registerCinemaSW() {
+    if (!location.protocol.startsWith("http") || !("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.register("./sw.js?v=why24", { scope: "./" }).catch(() => {});
+    try { navigator.storage?.persist?.().catch(() => {}); } catch {}
+  }
+  async function loadMediaManifest() {
+    if (cinemaManifestCache) return cinemaManifestCache;
+    try {
+      const res = await fetch("media-manifest.json?v=why24", { cache: "no-store" });
+      if (!res.ok) return null;
+      cinemaManifestCache = await res.json();
+      return cinemaManifestCache;
+    } catch { return null; }
+  }
+  async function fetchIntoCacheWithProgress(cache, item, onBytes) {
+    const cleanUrl = new URL(item.url, location.href);
+    cleanUrl.search = "";
+    const existing = await cache.match(cleanUrl.href);
+    if (existing) {
+      onBytes(item.bytes || 0);
+      return true;
+    }
+    const res = await fetch(item.url, { cache: "no-cache" });
+    if (!res.ok || res.status !== 200) throw new Error(`HTTP ${res.status}`);
+    if (!res.body || typeof res.body.getReader !== "function") {
+      const buf = await res.arrayBuffer();
+      onBytes(buf.byteLength || item.bytes || 0);
+      await cache.put(cleanUrl.href, new Response(buf, { status: 200, headers: res.headers }));
+      return true;
+    }
+    const reader = res.body.getReader();
+    const chunks = [];
+    let got = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      got += value.byteLength;
+      onBytes(value.byteLength);
+    }
+    const merged = new Uint8Array(got);
+    let off = 0;
+    for (const c of chunks) { merged.set(c, off); off += c.byteLength; }
+    const hdrs = new Headers();
+    const ct = res.headers.get("Content-Type");
+    if (ct) hdrs.set("Content-Type", ct);
+    hdrs.set("Content-Length", String(got));
+    await cache.put(cleanUrl.href, new Response(merged, { status: 200, headers: hdrs }));
+    return true;
+  }
+  function dismissCinemaLoader() {
+    const el = document.getElementById("cinema-loader");
+    document.documentElement.classList.remove("needs-cinema-load");
+    if (!el) return;
+    el.classList.add("is-leaving");
+    setTimeout(() => { el.classList.remove("is-active", "is-leaving"); }, 440);
+  }
+  function runCinemaCacheFill({ showOverlay = false } = {}) {
+    if (cinemaFillPromise) return cinemaFillPromise;
+    cinemaFillPromise = (async () => {
+      if (!location.protocol.startsWith("http") || !("caches" in window) || navigator.connection?.saveData) {
+        dismissCinemaLoader();
+        cinemaCacheState.status = "idle";
+        updateCacheStatusUI();
+        return false;
+      }
+      const manifest = await loadMediaManifest();
+      if (!manifest || !Array.isArray(manifest.items) || !manifest.items.length) {
+        dismissCinemaLoader();
+        cinemaCacheState.status = "idle";
+        updateCacheStatusUI();
+        return false;
+      }
+
+      const items = manifest.items;
+      const totalBytes = manifest.totalBytes || items.reduce((a, x) => a + (x.bytes || 0), 0);
+      const cache = await caches.open(MEDIA_CACHE_NAME);
+
+      // Quick check if everything is already permanently cached on disk (<20ms)!
+      const missing = [];
+      let doneBytes = 0;
+      await Promise.all(items.map(async item => {
+        const cleanUrl = new URL(item.url, location.href);
+        cleanUrl.search = "";
+        const hit = await cache.match(cleanUrl.href);
+        if (hit) doneBytes += item.bytes || 0;
+        else missing.push(item);
+      }));
+
+      cinemaCacheState = { status: missing.length ? "loading" : "ready", cachedBytes: doneBytes, totalBytes, cachedCount: items.length - missing.length, totalCount: items.length };
+      updateCacheStatusUI();
+
+      if (!missing.length) {
+        try { localStorage.setItem(CACHE_FLAG_KEY, "1"); } catch {}
+        dismissCinemaLoader();
+        return true;
+      }
+
+      const loader = document.getElementById("cinema-loader");
+      const barFill = document.getElementById("cl-bar-fill");
+      const pctEl = document.getElementById("cl-pct");
+      const mbEl = document.getElementById("cl-mb");
+      const stageEl = document.getElementById("cl-stage");
+      const skipBtn = document.getElementById("cl-skip-btn");
+
+      let dismissedEarly = !showOverlay;
+      let paintQueued = false;
+      const groupLabels = {
+        wallpaper: "Caching full-quality live wallpaper & 4K canvas…",
+        audio: "Caching No Cap & Wavy lossless audio…",
+        photo: "Caching 4K Butterfly, Trophy, Podium & Vision Board photos…",
+        poster: "Caching native-resolution video posters…",
+        engine: "Caching HLS playback engine…",
+        video: "Caching full 2K / 1080p / 60fps videos…"
+      };
+      let currentGroup = missing[0]?.group || "wallpaper";
+
+      const paintUI = () => {
+        paintQueued = false;
+        cinemaCacheState.cachedBytes = Math.min(totalBytes, doneBytes);
+        const ratio = totalBytes > 0 ? Math.min(1, doneBytes / totalBytes) : 1;
+        if (showOverlay && !dismissedEarly) {
+          if (barFill) barFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+          if (pctEl) pctEl.textContent = `${Math.round(ratio * 100)}%`;
+          if (mbEl) mbEl.textContent = `${formatMB(Math.min(totalBytes, doneBytes))} / ${formatMB(totalBytes)}`;
+          if (stageEl) stageEl.textContent = groupLabels[currentGroup] || "Caching max-quality media…";
+        }
+        updateCacheStatusUI();
+      };
+      const schedulePaint = () => { if (!paintQueued) { paintQueued = true; requestAnimationFrame(paintUI); } };
+
+      let onUnlockReady = null;
+      const earlyPromise = new Promise(r => { onUnlockReady = r; });
+
+      if (showOverlay && loader) {
+        loader.classList.add("is-active");
+        paintUI();
+        if (skipBtn) {
+          skipBtn.onclick = () => {
+            dismissedEarly = true;
+            dismissCinemaLoader();
+            onUnlockReady?.(false);
+          };
+        }
+      } else {
+        onUnlockReady?.(false);
+      }
+
+      const workers = 6;
+      let qi = 0;
+      let hadError = false;
+      const finishWork = (async () => {
+        const runWorker = async () => {
+          while (qi < missing.length) {
+            const item = missing[qi++];
+            currentGroup = item.group || currentGroup;
+            schedulePaint();
+            let ok = false;
+            for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+              try {
+                await fetchIntoCacheWithProgress(cache, item, b => { doneBytes += b; schedulePaint(); });
+                ok = true;
+              } catch {
+                if (attempt === 1) hadError = true;
+              }
+            }
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(workers, missing.length) }, runWorker));
+        if (!hadError) {
+          cinemaCacheState = { status: "ready", cachedBytes: totalBytes, totalBytes, cachedCount: items.length, totalCount: items.length };
+          try { localStorage.setItem(CACHE_FLAG_KEY, "1"); } catch {}
+        } else {
+          cinemaCacheState.status = "partial";
+        }
+        paintUI();
+        if (!dismissedEarly) {
+          if (stageEl) stageEl.textContent = hadError ? "Almost ready — remaining items will retry cleanly." : "100% cached · Zero lag unlocked!";
+          setTimeout(() => { dismissCinemaLoader(); onUnlockReady?.(!hadError); }, 260);
+        }
+        updateCacheStatusUI();
+      })();
+
+      if (showOverlay) return earlyPromise.finally(() => { cinemaFillPromise = null; });
+      finishWork.finally(() => { cinemaFillPromise = null; });
+      return finishWork;
+    })();
+    return cinemaFillPromise;
+  }
+  async function redownloadCinemaCache() {
+    if (!location.protocol.startsWith("http") || !("caches" in window)) {
+      showToast("Offline cache only runs on the live GitHub Pages site.");
+      return;
+    }
+    try { localStorage.removeItem(CACHE_FLAG_KEY); } catch {}
+    cinemaFillPromise = null;
+    try { await caches.delete(MEDIA_CACHE_NAME); } catch {}
+    whyWarmedUrls.clear();
+    whyPlaylistSegs.clear();
+    whyBlobCache.clear();
+    document.documentElement.classList.add("needs-cinema-load");
+    const loader = document.getElementById("cinema-loader");
+    if (loader) loader.classList.remove("is-leaving");
+    runCinemaCacheFill({ showOverlay: true });
+  }
+  function initCinemaCacheGate(onReady) {
+    registerCinemaSW();
+    if (!location.protocol.startsWith("http") || !("caches" in window) || navigator.connection?.saveData) {
+      dismissCinemaLoader();
+      onReady?.();
+      return;
+    }
+    const alreadyDone = localStorage.getItem(CACHE_FLAG_KEY) === "1";
+    if (alreadyDone) {
+      dismissCinemaLoader();
+      onReady?.();
+      // Quietly verify cache integrity after first paint so deleted disk cache heals cleanly!
+      setTimeout(() => { runCinemaCacheFill({ showOverlay: false }); }, 1500);
+    } else {
+      runCinemaCacheFill({ showOverlay: true }).then(() => onReady?.());
+    }
+  }
 
   function bindWhyAudioElements() {
     if (!whyNoCap) whyNoCap = document.getElementById("why-no-cap-audio");
@@ -1413,6 +1673,10 @@
   }
   function preloadWhyMusic(onNoCapReady) {
     bindWhyAudioElements();
+    if (document.documentElement.classList.contains("needs-cinema-load")) {
+      if (typeof onNoCapReady === "function") onNoCapReady();
+      return Promise.resolve(null);
+    }
     if (!whyMusicPreloadPromise) {
       whyMusicPreloadPromise = new Promise(resolve => {
         prewarmWhyMedia("assets/why/no-cap.mp3", url => {
@@ -1452,7 +1716,7 @@
     if (hlsLibPromise) return hlsLibPromise;
     hlsLibPromise = new Promise(resolve => {
       const s = document.createElement("script");
-      s.src = "assets/hls.min.js?v=why23";
+      s.src = "assets/hls.min.js?v=why24";
       s.async = true;
       s.onload = () => resolve(window.Hls || null);
       s.onerror = () => resolve(null);
@@ -1460,7 +1724,7 @@
     });
     return hlsLibPromise;
   }
-  function destroyVideoHls(vid) {
+  function destroyVideoHls(vid, clearSrc = false) {
     if (!vid) return;
     const h = hlsInstances.get(vid);
     if (h) {
@@ -1469,6 +1733,9 @@
     }
     const idx = activeTileHlsQueue.indexOf(vid);
     if (idx >= 0) activeTileHlsQueue.splice(idx, 1);
+    if (clearSrc) {
+      try { vid.removeAttribute("src"); vid.load(); } catch {}
+    }
   }
   function attachHlsStream(vid, hlsUrl, { startPosition = 0, forSpotlight = false, autoStart = true } = {}) {
     if (!vid || !hlsUrl) return null;
@@ -1482,7 +1749,6 @@
         if (vid.src !== hlsUrl && !vid.src.endsWith(hlsUrl)) vid.src = hlsUrl;
         return null;
       }
-      // Lazy-load hls.min.js cleanly without ever blocking Today/Dashboard boot!
       vid.dataset.pendingHls = hlsUrl;
       ensureHlsLib().then(H => {
         if (!H || vid.dataset.pendingHls !== hlsUrl) return;
@@ -1495,7 +1761,6 @@
     delete vid.dataset.pendingHls;
     destroyVideoHls(vid);
     if (!forSpotlight) {
-      // Keep max 4 active tile MSE pipelines to avoid mobile/Chrome decoder exhaustion (zero stutter!)
       while (activeTileHlsQueue.length >= 4) {
         const oldest = activeTileHlsQueue.find(ov => ov !== vid && ov.paused);
         if (!oldest) break;
@@ -1507,11 +1772,18 @@
       const hls = new window.Hls({
         autoStartLoad: autoStart,
         startPosition,
-        abrEwmaDefaultEstimate: 900000, // YouTube/IG fast-start: open tiny v0 chunk (120-150KB) immediately, auto-upgrade to HD once throughput allows!
-        maxBufferLength: forSpotlight ? 14 : 4,
-        maxMaxBufferLength: forSpotlight ? 28 : 8,
+        startLevel: -1,
+        abrEwmaDefaultEstimate: 50000000, // 50 Mbps -> ALWAYS lock maximum native quality immediately!
+        capLevelToPlayerSize: false,      // Never downscale 2K / 1080p / 60fps inside preview or spotlight!
+        preferManagedMediaSource: true,   // Modern iOS 17.1+ / 18 Safari hardware pipeline
+        maxBufferLength: forSpotlight ? 30 : 12,
+        maxMaxBufferLength: forSpotlight ? 60 : 20,
+        backBufferLength: 30,
         lowLatencyMode: false,
         enableWorker: true
+      });
+      hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+        if (hls.levels && hls.levels.length > 0) hls.currentLevel = hls.levels.length - 1;
       });
       hls.on(window.Hls.Events.ERROR, (_, data) => {
         if (!data || !data.fatal) return;
@@ -1524,7 +1796,6 @@
       return hls;
     }
     if (vid.canPlayType("application/vnd.apple.mpegurl")) {
-      // Native Safari / iOS HLS streaming
       if (vid.src !== hlsUrl && !vid.src.endsWith(hlsUrl)) vid.src = hlsUrl;
     }
     return null;
@@ -1575,39 +1846,35 @@
   }
   function startFullWhyVideoDownload() {
     if (whyFullDownloadRunning || !whyUnlocked || !location.protocol.startsWith("http") || navigator.connection?.saveData) return;
-    if (!whyIntroStageDone) return; // Seamlessly triggered right when Stage A finishes!
+    if (cinemaCacheState.status === "ready") return; // Already permanently cached on disk!
+    if (!whyIntroStageDone) return;
     whyFullDownloadRunning = true;
+    const gen = whyPrefetchGen;
     const orderedVids = [WHY_REFLECTION_VIDEO, ...WHY_MOTIV_VIDEOS, ...WHY_SELF_PORTRAIT_VIDEOS];
     const jobs = [];
-    // Download ALL remaining segments of EVERY video to 100% (v1 HD first, then v0 fallback!)
-    const pushTierRest = tier => {
-      for (const v of orderedVids) {
-        const baseDir = v.hls.replace(/\/master\.m3u8$/, "");
-        const key = `${v.id}:${tier}`;
-        const segs = whyPlaylistSegs.get(key) || [];
-        for (const seg of segs) {
-          const url = `${baseDir}/${tier}/${seg}`;
-          if (!whyWarmedUrls.has(url)) jobs.push({ src: url, key: null });
-        }
-        if (!segs.length) {
-          jobs.push({ src: `${baseDir}/${tier}/prog.m3u8`, key, baseDir, tier });
-        }
+    for (const v of orderedVids) {
+      const baseDir = v.hls.replace(/\/master\.m3u8$/, "");
+      const key = `${v.id}:hq`;
+      const segs = whyPlaylistSegs.get(key) || [];
+      for (const seg of segs) {
+        const url = `${baseDir}/hq/${seg}`;
+        if (!whyWarmedUrls.has(url)) jobs.push({ src: url, key: null });
       }
-    };
-    pushTierRest("v1");
-    pushTierRest("v0");
-
+      if (!segs.length) jobs.push({ src: `${baseDir}/hq/prog.m3u8`, key, baseDir, tier: "hq" });
+    }
     let qi = 0;
     const next = () => {
-      if (!document.body.classList.contains("why-active")) { whyFullDownloadRunning = false; return; }
-      if (qi >= jobs.length) { whyFullDownloadRunning = false; return; }
-      // Give 100% bandwidth to the active Spotlight video while user is watching it
+      if (gen !== whyPrefetchGen || !document.body.classList.contains("why-active") || qi >= jobs.length) {
+        if (gen === whyPrefetchGen) whyFullDownloadRunning = false;
+        return;
+      }
       if (document.body.classList.contains("why-spotlight-open")) {
         setTimeout(next, 400);
         return;
       }
       const job = jobs[qi++];
       warmUrlToHttpCache(job.src, false, job.key).then(parsed => {
+        if (gen !== whyPrefetchGen) return;
         if (job.key && Array.isArray(parsed)) {
           for (const seg of parsed) {
             const url = `${job.baseDir}/${job.tier}/${seg}`;
@@ -1620,45 +1887,41 @@
   }
   function prefetchAllWhyDuringIntro() {
     if (whyIntroPrefetchRunning || !location.protocol.startsWith("http") || navigator.connection?.saveData) return;
+    if (cinemaCacheState.status === "ready") {
+      whyIntroStageDone = true;
+      return; // Permanent SW disk cache already holds 100% of every image, audio & video!
+    }
     whyIntroPrefetchRunning = true;
+    const gen = whyPrefetchGen;
     ensureHlsLib();
-    // 16s No Cap FULL-POWER BOOST (8 parallel workers!):
-    //   1. Wavy  2. ALL 10 images  3. ALL 6 video thumbnails  4. ALL 7 videos first 8s (seg000..seg003 >= 7s!)
     const thumbUrls = WHY_ALL_VIDEOS.map(v => v.thumb).filter(Boolean);
     const orderedVids = [WHY_REFLECTION_VIDEO, ...WHY_MOTIV_VIDEOS, ...WHY_SELF_PORTRAIT_VIDEOS];
-    const openSegs = ["seg000.m4s", "seg001.m4s", "seg002.m4s", "seg003.m4s"]; // 4 x 2s = 8 full seconds!
-    const hlsV0Jobs = [];
-    const hlsV1Jobs = [];
+    const openSegs = ["seg000.m4s", "seg001.m4s", "seg002.m4s", "seg003.m4s"];
+    const hlsJobs = [];
     for (const v of orderedVids) {
       const baseDir = v.hls.replace(/\/master\.m3u8$/, "");
-      hlsV0Jobs.push(
+      hlsJobs.push(
         { kind: "cache", src: `${baseDir}/master.m3u8`, hi: true },
-        { kind: "cache", src: `${baseDir}/v0/prog.m3u8`, hi: true, key: `${v.id}:v0` },
-        { kind: "cache", src: `${baseDir}/v0/init.mp4`, hi: true }
+        { kind: "cache", src: `${baseDir}/hq/prog.m3u8`, hi: true, key: `${v.id}:hq` },
+        { kind: "cache", src: `${baseDir}/hq/init.mp4`, hi: true }
       );
-      for (const seg of openSegs) hlsV0Jobs.push({ kind: "cache", src: `${baseDir}/v0/${seg}`, hi: true });
-      hlsV1Jobs.push(
-        { kind: "cache", src: `${baseDir}/v1/prog.m3u8`, hi: false, key: `${v.id}:v1` },
-        { kind: "cache", src: `${baseDir}/v1/init.mp4`, hi: false }
-      );
-      for (const seg of openSegs) hlsV1Jobs.push({ kind: "cache", src: `${baseDir}/v1/${seg}`, hi: false });
+      for (const seg of openSegs) hlsJobs.push({ kind: "cache", src: `${baseDir}/hq/${seg}`, hi: true });
     }
     const jobs = [
       { kind: "blob", src: "assets/why/wavy.mp3", hi: true },
       ...WHY_ALL_PHOTOS.map(p => ({ kind: "blob", src: p.src, hi: true })),
       ...thumbUrls.map(src => ({ kind: "blob", src, hi: true })),
-      ...hlsV0Jobs,
-      ...hlsV1Jobs
+      ...hlsJobs
     ];
     let qi = 0;
     let activeWorkers = 0;
-    const workerCount = 8;
+    const workerCount = 6;
     const finishOne = () => {
       activeWorkers--;
+      if (gen !== whyPrefetchGen) return;
       if (qi >= jobs.length) {
         if (activeWorkers === 0) {
           whyIntroStageDone = true;
-          // Immediately transition to downloading ALL remaining video segments to 100% once unlocked!
           if (whyUnlocked) startFullWhyVideoDownload();
         }
         return;
@@ -1666,8 +1929,7 @@
       next();
     };
     const next = () => {
-      if (qi >= jobs.length) return;
-      // Yield immediately if user clicks a video into Spotlight before Stage A finishes
+      if (gen !== whyPrefetchGen || qi >= jobs.length) return;
       if (document.body.classList.contains("why-spotlight-open")) {
         setTimeout(next, 400);
         return;
@@ -1698,18 +1960,18 @@
   const WHY_WAVY_VOL = 0.55;      // Calm background music volume
   const WHY_BUFFER_MS = 1800;     // Crisp 1.8s buffer between videos (no 6s dead silence!)
 
-  // Exact gallery order matching the board (important images placed RIGHT!)
+  // Exact gallery order matching the board (all upgraded to max-res WebP, important images placed RIGHT!)
   const WHY_ALL_PHOTOS = [
     { src: "assets/why/villa.webp", alt: "Villa" },
     { src: "assets/why/mountain.webp", alt: "Mountain View" },
-    { src: "assets/why/trophy.jpg", alt: "Trophies" },
+    { src: "assets/why/trophy.webp", alt: "Trophies" },
     { src: "assets/why/foundation-day.webp", alt: "Foundation Day" },
-    { src: "assets/iim-indore-portrait.jpg", alt: "IIM Indore Quote Wallpaper" },
-    { src: "assets/why/podium.jpg", alt: "Podium" },
-    { src: "assets/why/butterfly-effect.jpg", alt: "The Butterfly Effect" },
+    { src: "assets/iim-indore-portrait.webp", alt: "IIM Indore Quote Wallpaper" },
+    { src: "assets/why/podium.webp", alt: "Podium" },
+    { src: "assets/why/butterfly-effect.webp", alt: "The Butterfly Effect" },
     { src: "assets/why/flower-bicycle.webp", alt: "Flower Bicycle" },
-    { src: "assets/why/iim-badminton-2.jpeg", alt: "Inside Badminton Court" },
-    { src: "assets/why/iim-badminton-1.jpeg", alt: "IIM Indore Badminton Court" }
+    { src: "assets/why/iim-badminton-2.webp", alt: "Inside Badminton Court" },
+    { src: "assets/why/iim-badminton-1.webp", alt: "IIM Indore Badminton Court" }
   ];
 
   const WHY_MOTIV_VIDEOS = [
@@ -1770,7 +2032,7 @@
     cancelWhyWavyTimers();
     if (!whyUnlocked || whyMuted || !document.body.classList.contains("why-active")) return;
     if (immediate) { fadeInWhyWavy(); return; }
-    // Wait 6s buffer zone so switching between videos stays cleanly silent!
+    // Wait 1.8s buffer zone so quick switches between videos stay cleanly silent!
     whyWavyBufferTimer = setTimeout(() => {
       if (!whyAnyVideoPlaying() && !document.getElementById("why-spotlight")?.classList.contains("open")) {
         fadeInWhyWavy();
@@ -1845,11 +2107,11 @@
       const p = whyNoCap.play();
       if (p && typeof p.then === "function") {
         p.then(() => {
-          // If No Cap is already in RAM blob, kick off 16s photo/video prefetch cleanly; otherwise 'playing' event starts it!
-          if (whyBlobCache.has("assets/why/no-cap.mp3")) prefetchAllWhyDuringIntro();
+          if (whyBlobCache.has("assets/why/no-cap.mp3") || cinemaCacheState.status === "ready") prefetchAllWhyDuringIntro();
+          clearTimeout(whyFallbackTimer);
           whyFallbackTimer = setTimeout(() => {
             if (whyIntroLocked) unlockWhyMain(true);
-          }, 22000);
+          }, 19500);
         }).catch(() => {
           // On F5 reload, Chromium blocks unmuted audio — NEVER strand user on blank wallpaper! Show vision board right away.
           if (fromRefresh) unlockWhyMain(false, true);
@@ -1891,17 +2153,24 @@
         sp: 0.05 + Math.random() * 0.08,
         c: ["#ffffff", "#fed7aa", "#fb923c", "#f9a8d4", "#fde68a"][Math.floor(Math.random() * 5)]
       }));
-      return { cv, ctx, dots };
+      return { cv, ctx, dots, cw: 0, ch: 0, dpr: 1 };
     });
     const tick = () => {
       let alive = false;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       for (const s of states) {
         const tile = s.cv.closest(".why-vid-tile");
         if (!tile || !tile.classList.contains("is-spoiler-locked")) continue;
         alive = true;
-        const w = s.cv.width = s.cv.clientWidth || 280;
-        const h = s.cv.height = s.cv.clientHeight || 480;
-        s.ctx.clearRect(0, 0, w, h);
+        const dw = s.cv.clientWidth || 280;
+        const dh = s.cv.clientHeight || 480;
+        if (s.cw !== dw || s.ch !== dh || s.dpr !== dpr) {
+          s.cw = dw; s.ch = dh; s.dpr = dpr;
+          s.cv.width = Math.round(dw * dpr);
+          s.cv.height = Math.round(dh * dpr);
+          s.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        s.ctx.clearRect(0, 0, s.cw, s.ch);
         for (const d of s.dots) {
           d.x = (d.x + d.vx + 1) % 1;
           d.y = (d.y + d.vy + 1) % 1;
@@ -1910,7 +2179,7 @@
           s.ctx.globalAlpha = a;
           s.ctx.fillStyle = d.c;
           s.ctx.beginPath();
-          s.ctx.arc(d.x * w, d.y * h, d.r, 0, Math.PI * 2);
+          s.ctx.arc(d.x * s.cw, d.y * s.ch, d.r, 0, Math.PI * 2);
           s.ctx.fill();
         }
       }
@@ -1951,6 +2220,7 @@
     if (!m) return;
     const img = m.querySelector("img");
     img.src = whyBlobCache.get(p.src) || p.src; img.alt = p.alt;
+    img.decode?.().catch(() => {});
     m.classList.add("open");
   }
   function closeWhyLightbox() {
@@ -2053,7 +2323,7 @@
       if (sk) sk.max = String(effDur || 100);
       const targetT = (startT > minT && (!maxEnd || startT < maxEnd)) ? startT : minT;
       if (tm) tm.textContent = `${fmtMMSS(targetT - minT)} / ${fmtMMSS(effDur)}`;
-      if (Math.abs((whySpotVid.currentTime || 0) - targetT) > 0.25 && targetT > 0.08) {
+      if (Math.abs((whySpotVid.currentTime || 0) - targetT) > 0.35 && targetT > 0.08) {
         whySpotVid.onseeked = () => { whySpotVid.onseeked = null; startAfterSeek(); };
         whySpotVid.currentTime = targetT;
       } else {
@@ -2098,12 +2368,12 @@
     if (ghost) ghost.classList.remove("show");
     document.body.classList.remove("why-spotlight-open");
     if (whySpotVid) {
+      whySpotVid.onloadedmetadata = null;
+      whySpotVid.onseeked = null;
       whySpotVid.pause();
-      destroyVideoHls(whySpotVid);
+      destroyVideoHls(whySpotVid, true);
       whySpotVid.dataset.clipStart = "";
       whySpotVid.dataset.clipEnd = "";
-      whySpotVid.removeAttribute("src");
-      whySpotVid.load();
     }
     sp.classList.remove("open");
     // Dance returns strictly to its DON'T CLICK spoiler state in the lower screen!
@@ -2122,14 +2392,16 @@
   }
   function whyVidTileHTML(v) {
     const allIdx = WHY_ALL_VIDEOS.findIndex(x => x.id === v.id);
-    const posterAttr = v.thumb ? ` poster="${whyBlobCache.get(v.thumb) || v.thumb}"` : "";
+    const thumbSrc = v.thumb ? (whyBlobCache.get(v.thumb) || v.thumb) : "";
+    const posterOverlay = thumbSrc ? `<img class="why-tile-poster" src="${thumbSrc}" alt="" decoding="async" />` : "";
     const spoilerHtml = v.spoiler ? `
       <div class="why-spoiler-cover">
         <canvas class="why-spoiler-canvas" aria-hidden="true"></canvas>
         <div class="why-spoiler-taunt"><span>DON'T</span><span>CLICK</span></div>
       </div>` : "";
     return `<div class="why-vid-tile ${v.ratio === "landscape" ? "is-landscape" : "is-portrait"} ${v.spoiler ? "is-spoiler-locked" : ""}" data-vid-id="${v.id}" data-hls="${v.hls}" data-open-vid-idx="${allIdx}" data-has-spoiler="${v.spoiler ? "1" : ""}" role="button" tabindex="0">
-      <video${posterAttr} preload="none" muted loop playsinline data-start="${v.start ?? ""}" data-end="${v.end ?? ""}"></video>
+      <video preload="none" muted loop playsinline data-start="${v.start ?? ""}" data-end="${v.end ?? ""}"></video>
+      ${posterOverlay}
       <div class="why-play-glyph"><span class="why-play-circle">▶</span></div>
       ${spoilerHtml}
       <div class="why-tile-scrub" aria-label="Video quick controls">
@@ -2220,7 +2492,7 @@
           <!-- Row 1: Mountain View + Trophies -->
           <div class="why-board-row-2">
             <figure class="why-shot tall" data-open-photo-idx="1"><img src="assets/why/mountain.webp" alt="" class="pos-center" loading="lazy" decoding="async"/></figure>
-            <figure class="why-shot tall" data-open-photo-idx="2"><img src="assets/why/trophy.jpg" alt="" class="pos-center" loading="lazy" decoding="async"/></figure>
+            <figure class="why-shot tall" data-open-photo-idx="2"><img src="assets/why/trophy.webp" alt="" class="pos-center" loading="lazy" decoding="async"/></figure>
           </div>
 
           <!-- Row 2: Foundation Day FULL showcase (directly after Mountain + Trophies!) -->
@@ -2230,20 +2502,20 @@
 
           <!-- Row 3: Full IIM Indore Quote Wallpaper (ZERO black bars!) + Podium (RIGHT!) -->
           <div class="why-board-row-2">
-            <figure class="why-shot poster" data-open-photo-idx="4"><img src="assets/iim-indore-portrait.jpg" alt="" class="pos-indore-full" loading="lazy" decoding="async"/></figure>
-            <figure class="why-shot poster" data-open-photo-idx="5"><img src="assets/why/podium.jpg" alt="" class="pos-podium" loading="lazy" decoding="async"/></figure>
+            <figure class="why-shot poster" data-open-photo-idx="4"><img src="assets/iim-indore-portrait.webp" alt="" class="pos-indore-full" loading="lazy" decoding="async"/></figure>
+            <figure class="why-shot poster" data-open-photo-idx="5"><img src="assets/why/podium.webp" alt="" class="pos-podium" loading="lazy" decoding="async"/></figure>
           </div>
 
           <!-- Row 4: Butterfly Effect centered -->
           <div class="why-board-center">
-            <figure class="why-shot butterfly" data-open-photo-idx="6"><img src="assets/why/butterfly-effect.jpg" alt="" loading="lazy" decoding="async"/></figure>
+            <figure class="why-shot butterfly" data-open-photo-idx="6"><img src="assets/why/butterfly-effect.webp" alt="" loading="lazy" decoding="async"/></figure>
           </div>
 
           <!-- Row 5: Flower Bicycle + Inside Court + IIM Indore Badminton Court (RIGHT, ZERO black bars!) -->
           <div class="why-board-row-3">
             <figure class="why-shot wide" data-open-photo-idx="7"><img src="assets/why/flower-bicycle.webp" alt="" class="zoom-bicycle" loading="lazy" decoding="async"/></figure>
-            <figure class="why-shot wide" data-open-photo-idx="8"><img src="assets/why/iim-badminton-2.jpeg" alt="" class="pos-center" loading="lazy" decoding="async"/></figure>
-            <figure class="why-shot wide" data-open-photo-idx="9"><img src="assets/why/iim-badminton-1.jpeg" alt="" class="pos-court-sign" loading="lazy" decoding="async"/></figure>
+            <figure class="why-shot wide" data-open-photo-idx="8"><img src="assets/why/iim-badminton-2.webp" alt="" class="pos-center" loading="lazy" decoding="async"/></figure>
+            <figure class="why-shot wide" data-open-photo-idx="9"><img src="assets/why/iim-badminton-1.webp" alt="" class="pos-court-sign" loading="lazy" decoding="async"/></figure>
           </div>
 
           <!-- Videos: Motivation (3 x 9:16 hover-to-play reels) -->
@@ -2370,7 +2642,14 @@
         if (bPp) bPp.textContent = vid.paused ? "▶" : "❚❚";
       };
       vid.addEventListener("loadedmetadata", updateInlineScrub);
-      vid.addEventListener("play", () => { if (bPp) bPp.textContent = "❚❚"; });
+      vid.addEventListener("play", () => {
+        if (bPp) bPp.textContent = "❚❚";
+        if (typeof vid.requestVideoFrameCallback === "function") {
+          vid.requestVideoFrameCallback(() => tile.classList.add("is-frame-ready"));
+        } else {
+          tile.classList.add("is-frame-ready");
+        }
+      });
       vid.addEventListener("pause", () => { if (bPp) bPp.textContent = "▶"; });
       vid.addEventListener("timeupdate", () => {
         if (clipE != null && vid.currentTime >= clipE) vid.currentTime = minT;
@@ -2459,23 +2738,23 @@
           }
         });
       }
-      let spoilerTapCount = 0;
       let spoilerTapTimer = 0;
       const openOrUnlock = () => {
-        // DON'T CLICK spoiler: stays behind Telegram spoiler in lower screen ALWAYS; 2 clicks launch Full-Zoomed Morph directly playing (zero thumbnail)!
+        // DON'T CLICK spoiler: stays behind Telegram spoiler in lower screen ALWAYS; 2 fresh clicks launch Full-Zoomed Morph directly playing!
         if (tile.dataset.hasSpoiler === "1") {
           const cover = tile.querySelector(".why-spoiler-cover");
-          if (spoilerTapCount === 0) {
-            spoilerTapCount = 1;
+          const taps = Number(tile.dataset.spoilerTaps || 0);
+          if (taps === 0) {
+            tile.dataset.spoilerTaps = "1";
             clearTimeout(spoilerTapTimer);
             cover?.classList.remove("is-nudged");
             if (cover) void cover.offsetWidth;
             cover?.classList.add("is-nudged");
-            spoilerTapTimer = setTimeout(() => { spoilerTapCount = 0; cover?.classList.remove("is-nudged"); }, 5000);
+            spoilerTapTimer = setTimeout(() => { tile.dataset.spoilerTaps = "0"; cover?.classList.remove("is-nudged"); }, 5000);
             return;
           }
           clearTimeout(spoilerTapTimer);
-          spoilerTapCount = 0;
+          tile.dataset.spoilerTaps = "0";
           cover?.classList.remove("is-nudged");
           openWhyVideo(Number(tile.dataset.openVidIdx), tile);
           return;
@@ -2623,6 +2902,7 @@
     document.querySelectorAll('#view-why .why-vid-tile[data-has-spoiler="1"]').forEach(tile => {
       tile.classList.add("is-spoiler-locked");
       tile.dataset.spoilerUnlocked = "";
+      tile.dataset.spoilerTaps = "0";
       tile.dataset.hasPlayed = "";
       const cover = tile.querySelector(".why-spoiler-cover");
       if (cover) cover.classList.remove("is-clearing", "is-cleared", "is-nudged");
@@ -2660,6 +2940,9 @@
     stopSpoilerParticles();
     disarmWhyWakeAudio();
     whyPreloadObs?.disconnect();
+    whyPrefetchGen++;
+    whyIntroPrefetchRunning = false;
+    whyFullDownloadRunning = false;
     whyIntroLocked = false;
     whyUnlocked = false;
     whyHoverPreviewActive = false;
@@ -2670,8 +2953,8 @@
     if (whyWavy) { whyWavy.pause(); whyWavy.currentTime = 0; }
     document.querySelectorAll("#view-why .why-vid-tile video").forEach(v => {
       v.pause();
-      destroyVideoHls(v);
-      v.closest(".why-vid-tile")?.classList.remove("is-hover-playing");
+      destroyVideoHls(v, true);
+      v.closest(".why-vid-tile")?.classList.remove("is-hover-playing", "is-frame-ready");
     });
     closeWhyLightbox();
     closeWhySpotlight();
@@ -2822,16 +3105,17 @@
   const getDynamicPeriodLabel = () => getDynamicPresetForTime().label;
 
   function getGlassModeNote() {
-    const m = state.settings.glassMode || "dynamic";
+    const m = state.settings.glassMode || "frosted";
     const fa = Math.round((state.settings.favAlpha ?? 0.35) * 100), fb = state.settings.favBlur ?? 0;
     if (m === "dynamic") return getDynamicPeriodLabel();
     if (m === "fav")     return `★ My Fav · ${fa}% opacity · ${fb}px blur (sliders auto-save)`;
     if (m === "custom")  return `Custom tweak — click Save as My Fav to keep (My Fav: ${fa}% · ${fb}px)`;
+    if (m === "frosted") return `Frosted glass mode · My Fav saved: ${fa}% · ${fb}px`;
     return `Manual lock · My Fav saved: ${fa}% · ${fb}px`;
   }
 
   function applyGlassVars() {
-    const mode = state.settings.glassMode || "dynamic";
+    const mode = state.settings.glassMode || "frosted";
     let a = state.settings.glassAlpha ?? 0.15;
     let b = state.settings.glassBlur ?? 5;
     let sc = mode === "raw" ? 0.04 : (mode === "fav" ? Math.min(0.14, a * 0.35) : Math.max(0.08, Math.min(0.24, a * 0.8)));
@@ -2867,7 +3151,7 @@
   }
   document.getElementById("btn-glass-mode")?.addEventListener("click", () => {
     const order = ["dynamic", "clear", "raw", "frosted", "fav"];
-    const next = order[(order.indexOf(state.settings.glassMode || "dynamic") + 1) % order.length];
+    const next = order[(order.indexOf(state.settings.glassMode || "frosted") + 1) % order.length];
     applyGlassPreset(next); saveState();
     document.querySelectorAll("[data-gm]").forEach(x => { x.classList.toggle("btn-primary", x.dataset.gm === state.settings.glassMode); x.classList.toggle("btn-glass", x.dataset.gm !== state.settings.glassMode); });
     const fa = Math.round((state.settings.favAlpha ?? 0.35) * 100), fb = state.settings.favBlur ?? 0;
@@ -2885,22 +3169,24 @@
   const initRoute = parseRouteFromState();
   state.activeTab = initRoute.tab;
   applyGlassVars(); renderAll(); initLiveWallpaper();
-  if (initRoute.chId) {
-    history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
-    if (initRoute.tab !== "today") pushRoute(initRoute.tab, null, false);
-    openChapter(initRoute.chId, initRoute.tab);
-  } else if (initRoute.tab === "why") {
-    // Anchor Today beneath Why cleanly in history.state (ZERO #why hashtag in URL!)
-    history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
-    history.pushState({ tab: "why", chId: null, appAnchored: true }, "", cleanRouteUrl());
-    enterWhy({ fromInit: true });
-  } else if (initRoute.tab !== "today") {
-    history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
-    pushRoute(initRoute.tab, null, false);
-  } else {
-    history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
-  }
-  document.documentElement.classList.remove("pre-why");
+  const bootAfterCache = () => {
+    if (initRoute.chId) {
+      history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
+      if (initRoute.tab !== "today") pushRoute(initRoute.tab, null, false);
+      openChapter(initRoute.chId, initRoute.tab);
+    } else if (initRoute.tab === "why") {
+      history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
+      history.pushState({ tab: "why", chId: null, appAnchored: true }, "", cleanRouteUrl());
+      enterWhy({ fromInit: true });
+    } else if (initRoute.tab !== "today") {
+      history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
+      pushRoute(initRoute.tab, null, false);
+    } else {
+      history.replaceState({ tab: "today", chId: null, appAnchored: true }, "", cleanRouteUrl());
+    }
+    document.documentElement.classList.remove("pre-why");
+  };
+  initCinemaCacheGate(bootAfterCache);
   updateClock();
   setInterval(updateClock, 1000);
 })();
