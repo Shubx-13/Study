@@ -1446,7 +1446,7 @@
   }
   function registerCinemaSW() {
     if (!location.protocol.startsWith("http") || !("serviceWorker" in navigator)) return;
-    const swUrl = new URL("sw.js?v=why26", document.baseURI);
+    const swUrl = new URL("sw.js?v=why27", document.baseURI);
     const swScope = new URL("./", document.baseURI).pathname;
     navigator.serviceWorker.register(swUrl.href, { scope: swScope }).catch(() => {});
     try { navigator.storage?.persist?.().catch(() => {}); } catch {}
@@ -2389,6 +2389,7 @@
 
     pauseWhyWavyNow();
     sp.classList.toggle("is-full-morph", isFull);
+    sp.classList.toggle("is-cinema-dim", v.id === "dance" || Boolean(v.cinemaDim));
 
     // Paint live card frame (or synchronous loaded poster <img>!) onto canvas ON TOP (z-index 3) — ZERO black frame or async flash!
     let hasGhost = false;
@@ -2484,7 +2485,7 @@
     const ghost = document.getElementById("why-spot-ghost");
     clearSpotOriginClasses();
     if (!sp || !sp.classList.contains("open")) return;
-    sp.classList.remove("is-shown", "is-full-morph");
+    sp.classList.remove("is-shown", "is-full-morph", "is-cinema-dim");
     stage?.classList.remove("is-morphing");
     if (stage) { stage.style.transform = ""; stage.style.width = ""; stage.style.height = ""; }
     if (ghost) ghost.classList.remove("show");
