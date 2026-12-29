@@ -1469,7 +1469,7 @@
   }
   function registerCinemaSW() {
     if (!location.protocol.startsWith("http") || !("serviceWorker" in navigator)) return;
-    const swUrl = new URL("sw.js?v=why31", document.baseURI);
+    const swUrl = new URL("sw.js?v=why32", document.baseURI);
     const swScope = new URL("./", document.baseURI).pathname;
     navigator.serviceWorker.register(swUrl.href, { scope: swScope }).catch(() => {});
     try { navigator.storage?.persist?.().catch(() => {}); } catch {}
@@ -1763,8 +1763,19 @@
         const cache = await caches.open(MEDIA_CACHE_NAME);
         const keys = await cache.keys();
         if (keys.length >= 220) {
-          cinemaCacheState = { status: "ready", cachedBytes: 153817574, totalBytes: 153817574, cachedCount: keys.length, totalCount: keys.length };
+          cinemaCacheState = { status: "ready", cachedBytes: 153812422, totalBytes: 153812422, cachedCount: keys.length, totalCount: keys.length };
           updateCacheStatusUI();
+          // One-time surgical 130 KB refresh for cropped borderless podium.webp without re-downloading 146.7 MB!
+          if (localStorage.getItem("podium_fix_v32") !== "1") {
+            (async () => {
+              try {
+                const u = new URL("assets/why/podium.webp", document.baseURI); u.search = "";
+                await cache.delete(u.href);
+                await fetchIntoCacheWithProgress(cache, { url: "assets/why/podium.webp", bytes: 130230 }, () => {});
+                localStorage.setItem("podium_fix_v32", "1");
+              } catch {}
+            })();
+          }
           await hydrateCoreMediaFromCache();
           dismissCinemaLoader();
           onReady?.();
@@ -1933,7 +1944,7 @@
     let last = performance.now();
     let tGlobal = 0;
     const draw = now => {
-      if (document.hidden) { last = now; requestAnimationFrame(draw); return; }
+      if (document.hidden || document.body.classList.contains("why-spotlight-open")) { last = now; requestAnimationFrame(draw); return; }
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const wp = document.getElementById("live-wallpaper-video");
@@ -2131,7 +2142,7 @@
       try { vid.removeAttribute("src"); vid.load(); } catch {}
     }
   }
-  function attachHlsStream(vid, hlsUrl, { startPosition = 0, forSpotlight = false, autoStart = true } = {}) {
+  function attachHlsStream(vid, hlsUrl, { startPosition = 0, forSpotlight = false, autoStart = true, prewarm = false } = {}) {
     if (!vid || !hlsUrl) return null;
     if (!forSpotlight && hlsInstances.has(vid)) {
       const ex = hlsInstances.get(vid);
@@ -2147,8 +2158,8 @@
       ensureHlsLib().then(H => {
         if (!H || vid.dataset.pendingHls !== hlsUrl) return;
         delete vid.dataset.pendingHls;
-        if (forSpotlight && !document.getElementById("why-spotlight")?.classList.contains("open")) return;
-        attachHlsStream(vid, hlsUrl, { startPosition, forSpotlight, autoStart });
+        if (forSpotlight && !prewarm && !document.getElementById("why-spotlight")?.classList.contains("open")) return;
+        attachHlsStream(vid, hlsUrl, { startPosition, forSpotlight, autoStart, prewarm });
       });
       return null;
     }
@@ -2671,6 +2682,21 @@
     stage.style.height = `${Math.round(dstH)}px`;
     return { dstW, dstH };
   }
+  function syncFullscreenScrollbarClass() {
+    document.documentElement.classList.toggle("is-fullscreen", Boolean(document.fullscreenElement || document.webkitFullscreenElement));
+  }
+  function prewarmDanceSpotlight(v) {
+    if (!whySpotVid || !v || !v.hls) return;
+    if (document.getElementById("why-spotlight")?.classList.contains("open")) return;
+    if (whySpotVid.dataset.prewarmedId === v.id && hlsInstances.has(whySpotVid)) return;
+    ensureHlsLib();
+    whySpotVid.muted = true;
+    whySpotVid.dataset.prewarmedId = v.id;
+    whySpotVid.onloadedmetadata = () => {
+      try { whySpotVid.pause(); } catch {}
+    };
+    attachHlsStream(whySpotVid, v.hls, { startPosition: v.start ?? 0, forSpotlight: true, autoStart: true, prewarm: true });
+  }
   function openWhySpotlight(spotIdx, resumeTime = null, sourceTile = null) {
     whyCurSpotIdx = (spotIdx + WHY_SPOTLIGHT_VIDEOS.length) % WHY_SPOTLIGHT_VIDEOS.length;
     const v = WHY_SPOTLIGHT_VIDEOS[whyCurSpotIdx];
@@ -2680,11 +2706,18 @@
     const defaultAspect = v.ratio === "landscape" ? (16 / 9) : (9 / 16);
     const aspect = (originVid && originVid.videoWidth && originVid.videoHeight) ? (originVid.videoWidth / originVid.videoHeight) : defaultAspect;
     const isFull = Boolean(v.fullMorph);
+    const enteringFs = Boolean(isFull && !document.fullscreenElement && !document.webkitFullscreenElement);
+
+    // Pause background video decode + spoiler particles IMMEDIATELY so GPU focuses 100% on silky 60fps Spotlight!
+    stopSpoilerParticles();
+    const wp = document.getElementById("live-wallpaper-video");
+    if (wp && !wp.paused) wp.pause();
 
     // Same fullscreen mechanism for Reflection AND Dance ("DON'T CLICK"): enter true fullscreen synchronously if not already in it!
-    if (isFull && !document.fullscreenElement) {
+    if (enteringFs) {
+      document.documentElement.classList.add("is-fullscreen");
       const rf = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
-      if (rf) { try { Promise.resolve(rf.call(document.documentElement)).catch(() => {}); } catch {} }
+      if (rf) { try { Promise.resolve(rf.call(document.documentElement)).catch(() => syncFullscreenScrollbarClass()); } catch {} }
     }
 
     stopWhyInlineHover();
@@ -2747,7 +2780,7 @@
       if (!sp.classList.contains("open") || WHY_SPOTLIGHT_VIDEOS[whyCurSpotIdx]?.id !== openedId) return;
       whySpotVid.play().then(hideGhostAfterPaintedFrame).catch(hideGhostAfterPaintedFrame);
     };
-    whySpotVid.onloadedmetadata = () => {
+    const syncAndPlayLoaded = () => {
       if (WHY_SPOTLIGHT_VIDEOS[whyCurSpotIdx]?.id !== openedId) return;
       const fullDur = whySpotVid.duration || 0;
       const effDur = clipDur ?? fullDur;
@@ -2762,12 +2795,22 @@
         startAfterSeek();
       }
     };
-    attachHlsStream(whySpotVid, v.hls, { startPosition: startT, forSpotlight: true, autoStart: true });
 
-    // Real FLIP card-to-center morph (Reflection & Dance expand smoothly to 94vw/91vh!)
+    const isPrewarmed = (whySpotVid.dataset.prewarmedId === v.id && hlsInstances.has(whySpotVid));
+    whySpotVid.dataset.prewarmedId = "";
+    if (isPrewarmed && whySpotVid.readyState >= 1) {
+      // Pre-warmed from Click 1 of DON'T CLICK -> play at 0 ms with ZERO decoder cold-start!
+      whySpotVid.onloadedmetadata = null;
+      syncAndPlayLoaded();
+    } else {
+      whySpotVid.onloadedmetadata = syncAndPlayLoaded;
+      if (!isPrewarmed) attachHlsStream(whySpotVid, v.hls, { startPosition: startT, forSpotlight: true, autoStart: true });
+    }
+
+    // Smooth GPU entrance (when entering fullscreen on this click, use centered zoom so resize never janks off-center FLIP!)
     document.body.classList.add("why-spotlight-open");
     stage.classList.remove("is-morphing");
-    if (!alreadyOpen && srcRect && srcRect.width > 20 && dstW > 20) {
+    if (!alreadyOpen && !enteringFs && srcRect && srcRect.width > 20 && dstW > 20) {
       const dx = (srcRect.left + srcRect.width / 2) - (window.innerWidth / 2);
       const dy = (srcRect.top + srcRect.height / 2) - (window.innerHeight / 2);
       const sx = srcRect.width / dstW;
@@ -2775,7 +2818,7 @@
       stage.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
       stage.style.borderRadius = "24px";
     } else {
-      stage.style.transform = alreadyOpen ? "scale(0.95)" : "scale(0.84)";
+      stage.style.transform = alreadyOpen ? "scale(0.95)" : (enteringFs ? "scale(0.90)" : "scale(0.84)");
     }
 
     sp.classList.add("open");
@@ -2801,13 +2844,15 @@
     if (whySpotVid) {
       whySpotVid.onloadedmetadata = null;
       whySpotVid.onseeked = null;
+      whySpotVid.dataset.prewarmedId = "";
       whySpotVid.pause();
       destroyVideoHls(whySpotVid, true);
       whySpotVid.dataset.clipStart = "";
       whySpotVid.dataset.clipEnd = "";
     }
     sp.classList.remove("open");
-    // Dance returns strictly to its DON'T CLICK spoiler state in the lower screen!
+    // Resume live wallpaper + return Dance strictly to its DON'T CLICK spoiler state in the lower screen!
+    if (document.body.classList.contains("why-active")) ensureLiveWallpaperPlaying({ ramp: false });
     resetWhySpoilers();
     startSpoilerParticles();
     scheduleWhyWavyAfterBuffer(!isUserInVideoZone());
@@ -3197,6 +3242,8 @@
             cover?.classList.remove("is-nudged");
             if (cover) void cover.offsetWidth;
             cover?.classList.add("is-nudged");
+            // Pre-decode Frame 0 into Spotlight video silently on Click 1 so Click 2 launches at 0 ms with zero lag!
+            prewarmDanceSpotlight(WHY_ALL_VIDEOS[Number(tile.dataset.openVidIdx)]);
             spoilerTapTimer = setTimeout(() => { tile.dataset.spoilerTaps = "0"; cover?.classList.remove("is-nudged"); }, 5000);
             return;
           }
@@ -3271,8 +3318,8 @@
       fitWhySpotlightStage(v, asp);
     };
     window.addEventListener("resize", refitOpenSpotlight);
-    document.addEventListener("fullscreenchange", refitOpenSpotlight);
-    document.addEventListener("webkitfullscreenchange", refitOpenSpotlight);
+    document.addEventListener("fullscreenchange", () => { syncFullscreenScrollbarClass(); refitOpenSpotlight(); });
+    document.addEventListener("webkitfullscreenchange", () => { syncFullscreenScrollbarClass(); refitOpenSpotlight(); });
 
     // Context-aware Wavy: scrolling UP out of all videos starts Wavy IMMEDIATELY with zero 6s wait!
     function replayWhyNoCapIntro() {
@@ -3389,6 +3436,7 @@
     if (muteBtn) { muteBtn.classList.remove("is-muted"); muteBtn.textContent = "♪ Wavy"; }
     document.body.classList.add("why-active", "why-intro-locked");
     document.body.classList.remove("why-unlocked");
+    syncFullscreenScrollbarClass();
     window.scrollTo(0, 0);
     // Preload hero Villa portrait quietly during No Cap so it paints zero-flicker when scrolled!
     const villaPre = new Image(); villaPre.src = "assets/why/villa.webp";
@@ -3427,6 +3475,7 @@
     closeWhySpotlight();
     document.body.classList.remove("why-active", "why-intro-locked", "why-unlocked");
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    syncFullscreenScrollbarClass();
   }
 
   /* -------------------- DYNAMIC STAGED PAGE LOADING + NAV + MOBILE DOCK -------------------- */

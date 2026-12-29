@@ -1,6 +1,6 @@
-{
+﻿{
     "version":  "v24",
-    "totalBytes":  153817574,
+    "totalBytes":  153812422,
     "count":  223,
     "items":  [
                   {
@@ -85,7 +85,7 @@
                   },
                   {
                       "url":  "assets/why/podium.webp",
-                      "bytes":  135382,
+                      "bytes":  130230,
                       "group":  "photo"
                   },
                   {

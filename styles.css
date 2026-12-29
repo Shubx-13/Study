@@ -51,6 +51,23 @@ html, body {
   overscroll-behavior-y: contain;
   -webkit-tap-highlight-color: transparent !important;
 }
+html.is-fullscreen,
+html:fullscreen,
+html:-webkit-full-screen,
+html:has(body.why-active),
+body.why-active {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+html.is-fullscreen::-webkit-scrollbar,
+html:fullscreen::-webkit-scrollbar,
+html:-webkit-full-screen::-webkit-scrollbar,
+html:has(body.why-active)::-webkit-scrollbar,
+body.why-active::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
 
 ::selection      { color: #fff7f2; background: rgba(232, 106, 51, 0.56); }
 ::-moz-selection { color: #fff7f2; background: rgba(232, 106, 51, 0.56); }
@@ -1338,7 +1355,7 @@ body.why-unlocked .scr-draw { stroke-dashoffset: 0; }
 }
 .why-villa-link {
   display: block;
-  width: min(400px, 85vw);
+  width: min(388px, 85vw);
   cursor: pointer;
   background: transparent;
   border: 0;
@@ -1371,23 +1388,23 @@ body.why-unlocked .scr-draw { stroke-dashoffset: 0; }
 }
 .why-villa-link:hover .why-villa-frame img { transform: scale(1.045); }
 
-/* Exact copy-paste of Resume hero-quote typography, padding, colors & centered overlap (-100px clears 96px curve cleanly!) */
+/* Cleanly positioned 14px below the full 30px 96px Villa portrait — zero overlap covering legs/curve! */
 .why-villa-quote {
   position: relative;
   z-index: 16;
-  width: min(400px, 85vw);
-  margin: -100px auto 0;
-  padding: 24px 27px;
+  width: min(388px, 85vw);
+  margin: 14px auto 0;
+  padding: 20px 24px;
   color: #f4f1ea;
   background: rgba(24, 24, 24, 0.98);
   border: 1px solid #e86a33;
   border-radius: 22px 22px 4px 22px;
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.38);
   font-family: "Newsreader", Georgia, serif;
-  font-size: clamp(19px, 1.65vw, 23px);
+  font-size: clamp(18px, 1.55vw, 22px);
   font-style: normal;
   letter-spacing: -0.02em;
-  line-height: 1.22;
+  line-height: 1.24;
   text-align: center;
 }
 .why-villa-quote p { margin: 0; }
@@ -1461,7 +1478,7 @@ body.why-unlocked .scr-draw { stroke-dashoffset: 0; }
 .why-shot.butterfly img { object-fit: contain; }
 .why-shot img.pos-center { object-position: center center; }
 .why-shot img.pos-top { object-position: center 8%; }
-.why-shot img.pos-podium { object-position: center 16%; }
+.why-shot img.pos-podium { object-position: center center; }
 
 /* ---- Minimal Video Section Labels (NO captions on video cards!) ---- */
 .why-vid-section { margin-top: 48px; }
@@ -1703,12 +1720,11 @@ body.why-spotlight-open .why-vid-section.has-spot-active .why-vid-hero-wrap {
   transition: transform 320ms ease, opacity 300ms ease;
 }
 body.why-spotlight-open .why-vid-tile {
-  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1), filter 300ms ease, opacity 300ms ease;
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease;
 }
 body.why-spotlight-open .why-vid-grid-3.has-spot-row .why-vid-tile:not(.is-spot-origin) {
-  transform: perspective(900px) translateZ(-95px) scale(0.84) translateY(16px);
-  filter: blur(4px) brightness(0.68);
-  opacity: 0.80;
+  transform: translate3d(0, 14px, 0) scale(0.90);
+  opacity: 0.42;
   pointer-events: none;
 }
 body.why-spotlight-open .why-vid-grid-3.has-spot-row .why-vid-tile.is-spot-origin {
@@ -1737,11 +1753,11 @@ body.why-spotlight-open .why-float-bar { opacity: 0.22; pointer-events: none; }
   backdrop-filter: blur(10px) saturate(118%);
   -webkit-backdrop-filter: blur(10px) saturate(118%);
 }
-/* Warm Orange Translucent Cinema Dim for Dance — softly dims wallpaper & videos behind an orange fade (never pitch black!) */
+/* Warm Orange Translucent Cinema Dim for Dance — single GPU pass (zero 60fps stutter!) & softly shows campus + videos */
 .why-spotlight.is-cinema-dim {
-  background: radial-gradient(ellipse 64% 84% at 50% 50%, rgba(214, 98, 34, 0.22) 0%, rgba(124, 46, 16, 0.40) 56%, rgba(48, 19, 10, 0.56) 100%);
-  backdrop-filter: blur(9px) brightness(0.58) saturate(1.16);
-  -webkit-backdrop-filter: blur(9px) brightness(0.58) saturate(1.16);
+  background: radial-gradient(ellipse 64% 84% at 50% 50%, rgba(214, 98, 34, 0.24) 0%, rgba(124, 46, 16, 0.44) 56%, rgba(48, 19, 10, 0.60) 100%);
+  backdrop-filter: blur(7px) brightness(0.62);
+  -webkit-backdrop-filter: blur(7px) brightness(0.62);
 }
 .why-spotlight.is-cinema-dim .why-spotlight-stage {
   box-shadow: 0 0 0 1.5px rgba(251, 176, 86, 0.62), 0 0 56px rgba(232, 106, 51, 0.28), 0 28px 80px rgba(20, 8, 4, 0.52);
@@ -1931,7 +1947,7 @@ body.why-spotlight-open .why-float-bar { opacity: 0.22; pointer-events: none; }
 @media (max-width: 600px) {
   .why-board-row-2, .why-board-row-3, .why-vid-grid-3, .why-vid-grid-2 { grid-template-columns: 1fr; }
   .why-main { padding: 56px 12px 80px; }
-  .why-villa-quote { margin: -74px auto 0; padding: 20px 22px; font-size: 19px; }
+  .why-villa-quote { margin: 12px auto 0; padding: 18px 20px; font-size: 18.5px; }
   .site-footer { border-radius: 16px; }
 }
 
