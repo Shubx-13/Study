@@ -7,7 +7,7 @@
    - Never caches 206 responses; safely handles QuotaExceededError.
    ========================================================================== */
 
-const SHELL_CACHE = "study-shell-v30";
+const SHELL_CACHE = "study-shell-v31";
 const MEDIA_CACHE = "study-media-v24"; // Immutable media cache preserved across shell updates!
 const VALID_CACHES = new Set([SHELL_CACHE, MEDIA_CACHE]);
 
@@ -118,6 +118,15 @@ async function handleShellRequest(request, url) {
   const cache = await caches.open(SHELL_CACHE);
   const isNav = request.mode === "navigate";
   const cacheKey = isNav ? (url.origin + url.pathname) : request;
+
+  // Serve pre-cached engine JS (e.g., hls.min.js) straight from MEDIA_CACHE at 0 ms!
+  if (/\/assets\/hls\.min\.js$/i.test(url.pathname)) {
+    try {
+      const mCache = await caches.open(MEDIA_CACHE);
+      const mHit = await mCache.match(url.origin + url.pathname);
+      if (mHit) return mHit;
+    } catch {}
+  }
 
   // Network-first with fast fallback to cached shell for offline reliability
   const controller = new AbortController();

@@ -1455,9 +1455,21 @@
       pill.textContent = "Offline cinema cache not complete yet";
     }
   }
+  function guessMediaMime(pathname, fallback) {
+    if (fallback) return fallback;
+    const p = (pathname || "").toLowerCase();
+    if (p.endsWith(".mp4") || p.endsWith(".m4s")) return "video/mp4";
+    if (p.endsWith(".mp3")) return "audio/mpeg";
+    if (p.endsWith(".m3u8")) return "application/vnd.apple.mpegurl";
+    if (p.endsWith(".webp")) return "image/webp";
+    if (p.endsWith(".png")) return "image/png";
+    if (p.endsWith(".jpg") || p.endsWith(".jpeg")) return "image/jpeg";
+    if (p.endsWith(".js")) return "application/javascript";
+    return "application/octet-stream";
+  }
   function registerCinemaSW() {
     if (!location.protocol.startsWith("http") || !("serviceWorker" in navigator)) return;
-    const swUrl = new URL("sw.js?v=why30", document.baseURI);
+    const swUrl = new URL("sw.js?v=why31", document.baseURI);
     const swScope = new URL("./", document.baseURI).pathname;
     navigator.serviceWorker.register(swUrl.href, { scope: swScope }).catch(() => {});
     try { navigator.storage?.persist?.().catch(() => {}); } catch {}
@@ -1502,7 +1514,7 @@
     let off = 0;
     for (const c of chunks) { merged.set(c, off); off += c.byteLength; }
     const hdrs = new Headers();
-    const ct = res.headers.get("Content-Type");
+    const ct = guessMediaMime(cleanUrl.pathname, res.headers.get("Content-Type"));
     if (ct) hdrs.set("Content-Type", ct);
     hdrs.set("Content-Length", String(got));
     await cache.put(cleanUrl.href, new Response(merged, { status: 200, headers: hdrs }));
@@ -1645,12 +1657,15 @@
         const clamped = Math.min(totalBytes, doneBytes);
         cinemaCacheState.cachedBytes = clamped;
         const ratio = totalBytes > 0 ? Math.min(1, clamped / totalBytes) : 1;
+        // Start visually at 3% immediately for engagement and glide cleanly 3% -> 100%!
+        const dispRatio = Math.min(1, 0.03 + ratio * 0.97);
+        const dispPct = ratio >= 1 ? 100 : Math.min(99, Math.max(3, Math.floor(dispRatio * 100)));
         const elapsedSec = Math.max(0.25, (performance.now() - startTime) / 1000);
         const downloadedNow = Math.max(0, clamped - baseBytes);
         const bps = downloadedNow / elapsedSec;
         const remBytes = Math.max(0, totalBytes - clamped);
-        if (barFill) barFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
-        if (pctEl) pctEl.textContent = `${Math.floor(ratio * 100)}%`;
+        if (barFill) barFill.style.transform = `scaleX(${dispRatio.toFixed(4)})`;
+        if (pctEl) pctEl.textContent = `${dispPct}%`;
         if (mbEl) mbEl.textContent = `${formatMB(clamped)} / ${formatMB(totalBytes)}`;
         if (speedEl) speedEl.textContent = `${formatSpeed(bps)} · ${doneCount}/${items.length} files`;
         if (etaEl) etaEl.textContent = remBytes > 0 ? formatETA(remBytes / Math.max(1000, bps)) : "Ready!";
@@ -3618,10 +3633,38 @@
   });
   setInterval(() => { if (state.settings.glassMode === "dynamic") applyGlassVars(); }, 60000);
 
+  let wpBgRevealed = false;
+  function revealWallpaperWhenDecoded() {
+    if (wpBgRevealed) return;
+    const layer = document.querySelector(".wallpaper-layer");
+    if (!layer) return;
+    const isMob = window.matchMedia("(max-width: 760px)").matches;
+    const img = layer.querySelector(isMob ? ".wallpaper-portrait-bg" : ".wallpaper-poster");
+    const needsLoader = document.documentElement.classList.contains("needs-cinema-load");
+    const animDelay = needsLoader ? 580 : 0; // Let loader fade-in animation finish its round BEFORE revealing background!
+    const t0 = performance.now();
+    const show = () => {
+      if (wpBgRevealed) return;
+      wpBgRevealed = true;
+      const wait = Math.max(0, animDelay - (performance.now() - t0));
+      setTimeout(() => { layer.classList.add("is-bg-ready"); }, wait);
+    };
+    if (!img) { show(); return; }
+    const waitDecode = () => {
+      if (typeof img.decode === "function") img.decode().then(show).catch(show);
+      else show();
+    };
+    if (img.complete && img.naturalWidth > 0) waitDecode();
+    else {
+      img.addEventListener("load", waitDecode, { once: true });
+      img.addEventListener("error", show, { once: true });
+    }
+  }
   const initRoute = parseRouteFromState(null, true);
   state.activeTab = initRoute.tab;
   applyGlassVars(); renderAll();
-  // Show subtle sky/wind FX on the crisp 4K poster even behind the mandatory download screen!
+  // Reveal campus wallpaper + clouds/wind/petals smoothly ONLY after image decodes & loader fade round finishes (zero jitter!)
+  revealWallpaperWhenDecoded();
   initWallpaperAtmosphereFX();
   const bootAfterCache = () => {
     if (initRoute.chId) {
