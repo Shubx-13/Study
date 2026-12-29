@@ -1469,7 +1469,7 @@
   }
   function registerCinemaSW() {
     if (!location.protocol.startsWith("http") || !("serviceWorker" in navigator)) return;
-    const swUrl = new URL("sw.js?v=why33", document.baseURI);
+    const swUrl = new URL("sw.js?v=why34", document.baseURI);
     const swScope = new URL("./", document.baseURI).pathname;
     navigator.serviceWorker.register(swUrl.href, { scope: swScope }).catch(() => {});
     try { navigator.storage?.persist?.().catch(() => {}); } catch {}
@@ -2805,18 +2805,7 @@
       }
     };
 
-    const isPrewarmed = (whySpotVid.dataset.prewarmedId === v.id && (hlsInstances.has(whySpotVid) || whySpotVid.dataset.pendingHls === v.hls));
-    whySpotVid.dataset.prewarmedId = "";
-    if (isPrewarmed && whySpotVid.readyState >= 1) {
-      // Pre-warmed from Click 1 of DON'T CLICK -> play at 0 ms with ZERO decoder cold-start!
-      whySpotVid.onloadedmetadata = null;
-      syncAndPlayLoaded();
-    } else {
-      whySpotVid.onloadedmetadata = syncAndPlayLoaded;
-      if (!isPrewarmed) attachHlsStream(whySpotVid, v.hls, { startPosition: startT, forSpotlight: true, autoStart: true });
-    }
-
-    // Smooth GPU entrance — keep stage opaque at 1 so background videos never bleed through!
+    // Mark Spotlight open BEFORE playing pre-warmed video synchronously so playSpotSafely() fires at ms 0!
     document.body.classList.add("why-spotlight-open");
     stage.classList.remove("is-morphing");
     if (!alreadyOpen && !enteringFs && srcRect && srcRect.width > 20 && dstW > 20) {
@@ -2838,6 +2827,17 @@
       stage.style.transform = "translate3d(0, 0, 0) scale(1)";
       stage.style.borderRadius = isFull ? "18px" : "22px";
     });
+
+    const isPrewarmed = (whySpotVid.dataset.prewarmedId === v.id && (hlsInstances.has(whySpotVid) || whySpotVid.dataset.pendingHls === v.hls));
+    whySpotVid.dataset.prewarmedId = "";
+    if (isPrewarmed && whySpotVid.readyState >= 1) {
+      // Pre-warmed from Click 1 of DON'T CLICK -> play at 0 ms with ZERO decoder cold-start!
+      whySpotVid.onloadedmetadata = null;
+      syncAndPlayLoaded();
+    } else {
+      whySpotVid.onloadedmetadata = syncAndPlayLoaded;
+      if (!isPrewarmed) attachHlsStream(whySpotVid, v.hls, { startPosition: startT, forSpotlight: true, autoStart: true });
+    }
   }
   function closeWhySpotlight() {
     const sp = document.getElementById("why-spotlight");
