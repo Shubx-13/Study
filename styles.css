@@ -347,8 +347,8 @@ body[data-glass="raw"] .week-mini-row {
 .heart-dot.lit { background: rgba(244, 114, 182, 0.34); color: #fbcfe8; }
 .brand:hover .brand-mark { transform: translate3d(0, -1px, 0) scale(1.07) rotate(-2deg); border-color: #fb923c; }
 .brand-text { line-height: 1.12; }
-.brand-title { font-size: 14px; font-weight: 760; letter-spacing: -0.02em; white-space: nowrap; }
-.brand-sub { font-size: 10.5px; color: var(--text-tertiary); white-space: nowrap; }
+.brand-title { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; text-transform: lowercase; }
+.brand-heart { color: #fb923c; font-weight: 700; margin-left: 3px; }
 
 .segmented-nav {
   display: flex; align-items: center; gap: 2px; padding: 3px;
