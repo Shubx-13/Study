@@ -1420,6 +1420,7 @@
   let cinemaManifestCache = null;
   let cinemaFillPromise = null;
   let cinemaBgRunning = false;
+  let cinemaUserSkipped = false;
 
   function formatMB(bytes) {
     return `${(Math.max(0, bytes) / 1048576).toFixed(1)} MB`;
@@ -1446,7 +1447,7 @@
   }
   function registerCinemaSW() {
     if (!location.protocol.startsWith("http") || !("serviceWorker" in navigator)) return;
-    const swUrl = new URL("sw.js?v=why28", document.baseURI);
+    const swUrl = new URL("sw.js?v=why29", document.baseURI);
     const swScope = new URL("./", document.baseURI).pathname;
     navigator.serviceWorker.register(swUrl.href, { scope: swScope }).catch(() => {});
     try { navigator.storage?.persist?.().catch(() => {}); } catch {}
@@ -1506,11 +1507,34 @@
   }
   function runCinemaCacheFill({ showOverlay = false } = {}) {
     if (cinemaFillPromise) return cinemaFillPromise;
+    let dismissedEarly = !showOverlay || cinemaUserSkipped;
+    let onUnlockReady = null;
+    const earlyPromise = new Promise(r => { onUnlockReady = r; });
+
+    // Bind "Enter now" SYNCHRONOUSLY before any await so clicking it at millisecond 0 ALWAYS works instantly!
+    const skipBtnNow = document.getElementById("cl-skip-btn");
+    const loaderNow = document.getElementById("cinema-loader");
+    if (showOverlay && loaderNow && !cinemaUserSkipped) {
+      loaderNow.classList.add("is-active");
+      if (skipBtnNow) {
+        skipBtnNow.onclick = () => {
+          cinemaUserSkipped = true;
+          dismissedEarly = true;
+          dismissCinemaLoader();
+          onUnlockReady?.(false);
+        };
+      }
+    } else if (showOverlay && cinemaUserSkipped) {
+      dismissCinemaLoader();
+      onUnlockReady?.(false);
+    }
+
     cinemaFillPromise = (async () => {
       if (!location.protocol.startsWith("http") || !("caches" in window) || navigator.connection?.saveData) {
         dismissCinemaLoader();
         cinemaCacheState.status = "idle";
         updateCacheStatusUI();
+        onUnlockReady?.(false);
         return false;
       }
       const manifest = await loadMediaManifest();
@@ -1518,6 +1542,7 @@
         dismissCinemaLoader();
         cinemaCacheState.status = "idle";
         updateCacheStatusUI();
+        onUnlockReady?.(false);
         return false;
       }
 
@@ -1542,17 +1567,15 @@
       if (!missing.length) {
         try { localStorage.setItem(CACHE_FLAG_KEY, "1"); } catch {}
         dismissCinemaLoader();
+        onUnlockReady?.(true);
         return true;
       }
 
-      const loader = document.getElementById("cinema-loader");
       const barFill = document.getElementById("cl-bar-fill");
       const pctEl = document.getElementById("cl-pct");
       const mbEl = document.getElementById("cl-mb");
       const stageEl = document.getElementById("cl-stage");
-      const skipBtn = document.getElementById("cl-skip-btn");
 
-      let dismissedEarly = !showOverlay;
       let paintQueued = false;
       const groupLabels = {
         wallpaper: "Caching full-quality live wallpaper & 4K canvas…",
@@ -1578,22 +1601,8 @@
       };
       const schedulePaint = () => { if (!paintQueued) { paintQueued = true; requestAnimationFrame(paintUI); } };
 
-      let onUnlockReady = null;
-      const earlyPromise = new Promise(r => { onUnlockReady = r; });
-
-      if (showOverlay && loader) {
-        loader.classList.add("is-active");
-        paintUI();
-        if (skipBtn) {
-          skipBtn.onclick = () => {
-            dismissedEarly = true;
-            dismissCinemaLoader();
-            onUnlockReady?.(false);
-          };
-        }
-      } else {
-        onUnlockReady?.(false);
-      }
+      if (showOverlay && !dismissedEarly) paintUI();
+      else onUnlockReady?.(false);
 
       const workers = 6;
       let qi = 0;
@@ -1651,6 +1660,7 @@
       return;
     }
     try { localStorage.removeItem(CACHE_FLAG_KEY); } catch {}
+    cinemaUserSkipped = false;
     cinemaFillPromise = null;
     try { await caches.delete(MEDIA_CACHE_NAME); } catch {}
     whyWarmedUrls.clear();
