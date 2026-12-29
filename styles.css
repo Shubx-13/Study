@@ -452,7 +452,7 @@ body[data-glass="raw"] .week-mini-row {
 .lane-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
 .lane-header h2 { margin: 0; font-size: 20px; font-weight: 820; }
 .lane-header h3 { margin: 0; font-size: 16.5px; font-weight: 800; }
-.lane-tag { font-size: 11px; font-weight: 750; padding: 4px 10px; border-radius: 99px; background: rgba(251,146,60,0.22); color: #fed7aa; border: 1px solid rgba(251,146,60,0.40); }
+.lane-tag { font-size: 11px; font-weight: 750; padding: 4px 10px; border-radius: 99px; background: rgba(251,146,60,0.22); color: #fed7aa; border: 1px solid rgba(251,146,60,0.40); white-space: nowrap; flex-shrink: 0; }
 .lane-tag.tmr { background: rgba(56,189,248,0.20); color: #bae6fd; border-color: rgba(56,189,248,0.40); }
 
 .today-list { display: flex; flex-direction: column; gap: 10px; }
@@ -883,6 +883,8 @@ body[data-glass="raw"] .week-pill {
 @media (max-width: 560px) {
   .brand-sub { display: none; }
   .header-countdown { display: none; }
+  .lane-header { flex-wrap: wrap; gap: 6px; }
+  .lane-header h2 { font-size: 17px; }
   .vol-tiles, .forecasts-row { grid-template-columns: 1fr; }
   .rings-body { flex-direction: column; text-align: center; }
   .today-task { grid-template-columns: 26px minmax(0, 1fr); }

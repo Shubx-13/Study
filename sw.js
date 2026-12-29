@@ -7,9 +7,8 @@
    - Never caches 206 responses; safely handles QuotaExceededError.
    ========================================================================== */
 
-const CACHE_VER = "v24";
-const SHELL_CACHE = `study-shell-${CACHE_VER}`;
-const MEDIA_CACHE = `study-media-${CACHE_VER}`;
+const SHELL_CACHE = "study-shell-v25";
+const MEDIA_CACHE = "study-media-v24"; // Immutable media cache preserved across shell updates!
 const VALID_CACHES = new Set([SHELL_CACHE, MEDIA_CACHE]);
 
 const MEDIA_EXT_RE = /\.(m4s|m3u8|mp4|mp3|webp|jpe?g|png|ico|avif|woff2?)$/i;

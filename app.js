@@ -1375,6 +1375,7 @@
   let cinemaCacheState = { status: "checking", cachedBytes: 0, totalBytes: 0, cachedCount: 0, totalCount: 0 };
   let cinemaManifestCache = null;
   let cinemaFillPromise = null;
+  let cinemaBgRunning = false;
 
   function formatMB(bytes) {
     return `${(Math.max(0, bytes) / 1048576).toFixed(1)} MB`;
@@ -1401,7 +1402,7 @@
   }
   function registerCinemaSW() {
     if (!location.protocol.startsWith("http") || !("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.register("./sw.js?v=why24", { scope: "./" }).catch(() => {});
+    navigator.serviceWorker.register("./sw.js?v=why25", { scope: "./" }).catch(() => {});
     try { navigator.storage?.persist?.().catch(() => {}); } catch {}
   }
   async function loadMediaManifest() {
@@ -1550,9 +1551,17 @@
       const workers = 6;
       let qi = 0;
       let hadError = false;
+      cinemaBgRunning = true;
       const finishWork = (async () => {
-        const runWorker = async () => {
+        const runWorker = async workerIdx => {
           while (qi < missing.length) {
+            // If user clicked "Enter now", exit extra workers immediately — only 2 polite workers finish in background!
+            if (dismissedEarly && workerIdx >= 2) return;
+            // Give 100% bandwidth to any open Spotlight 2K/1080p video!
+            if (document.body.classList.contains("why-spotlight-open")) {
+              await new Promise(r => setTimeout(r, 400));
+              continue;
+            }
             const item = missing[qi++];
             currentGroup = item.group || currentGroup;
             schedulePaint();
@@ -1567,7 +1576,8 @@
             }
           }
         };
-        await Promise.all(Array.from({ length: Math.min(workers, missing.length) }, runWorker));
+        await Promise.all(Array.from({ length: Math.min(workers, missing.length) }, (_, idx) => runWorker(idx)));
+        cinemaBgRunning = false;
         if (!hadError) {
           cinemaCacheState = { status: "ready", cachedBytes: totalBytes, totalBytes, cachedCount: items.length, totalCount: items.length };
           try { localStorage.setItem(CACHE_FLAG_KEY, "1"); } catch {}
@@ -1846,7 +1856,7 @@
   }
   function startFullWhyVideoDownload() {
     if (whyFullDownloadRunning || !whyUnlocked || !location.protocol.startsWith("http") || navigator.connection?.saveData) return;
-    if (cinemaCacheState.status === "ready") return; // Already permanently cached on disk!
+    if (cinemaCacheState.status === "ready" || cinemaBgRunning) return; // Never duplicate work with SW cache filler!
     if (!whyIntroStageDone) return;
     whyFullDownloadRunning = true;
     const gen = whyPrefetchGen;
@@ -1887,9 +1897,9 @@
   }
   function prefetchAllWhyDuringIntro() {
     if (whyIntroPrefetchRunning || !location.protocol.startsWith("http") || navigator.connection?.saveData) return;
-    if (cinemaCacheState.status === "ready") {
+    if (cinemaCacheState.status === "ready" || cinemaBgRunning) {
       whyIntroStageDone = true;
-      return; // Permanent SW disk cache already holds 100% of every image, audio & video!
+      return; // Avoid double-fetching alongside the SW Cinema cache filler!
     }
     whyIntroPrefetchRunning = true;
     const gen = whyPrefetchGen;
