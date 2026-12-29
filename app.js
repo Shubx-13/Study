@@ -1413,17 +1413,27 @@
   const whyBlobCache = new Map();
   const whyBlobInflight = new Map();
 
-  /* -------------------- PERMANENT OFFLINE CACHE + APPLE CINEMA PRELOADER (v24) -------------------- */
-  const MEDIA_CACHE_NAME = "study-media-v24";
-  const CACHE_FLAG_KEY = "cinema_cache_v24";
+  /* -------------------- PERMANENT OFFLINE CACHE + MANDATORY CINEMA PRELOADER (v30) -------------------- */
+  const MEDIA_CACHE_NAME = "study-media-v24"; // Immutable media store preserved across app updates
+  const CACHE_FLAG_KEY = "cinema_cache_v30";
   let cinemaCacheState = { status: "checking", cachedBytes: 0, totalBytes: 0, cachedCount: 0, totalCount: 0 };
   let cinemaManifestCache = null;
   let cinemaFillPromise = null;
   let cinemaBgRunning = false;
-  let cinemaUserSkipped = false;
+  let cinemaHydratedBlobs = false;
 
   function formatMB(bytes) {
     return `${(Math.max(0, bytes) / 1048576).toFixed(1)} MB`;
+  }
+  function formatSpeed(bps) {
+    if (!Number.isFinite(bps) || bps <= 0) return "--";
+    return bps >= 1048576 ? `${(bps / 1048576).toFixed(2)} MB/s` : `${Math.round(bps / 1024)} KB/s`;
+  }
+  function formatETA(sec) {
+    if (!Number.isFinite(sec) || sec <= 0 || sec > 36000) return "Calculating…";
+    if (sec < 60) return `${Math.ceil(sec)}s left`;
+    const m = Math.floor(sec / 60), s = Math.round(sec % 60);
+    return `${m}m ${String(s).padStart(2, "0")}s left`;
   }
   function updateCacheStatusUI() {
     const pill = document.getElementById("cache-status-pill");
@@ -1439,7 +1449,7 @@
     } else if (cinemaCacheState.status === "loading") {
       const pctTxt = cinemaCacheState.totalBytes > 0 ? Math.round((cinemaCacheState.cachedBytes / cinemaCacheState.totalBytes) * 100) : 0;
       pill.className = "cache-status-pill is-pending";
-      pill.textContent = `Caching offline… ${pctTxt}% (${formatMB(cinemaCacheState.cachedBytes)} / ${formatMB(cinemaCacheState.totalBytes)})`;
+      pill.textContent = `Downloading… ${pctTxt}% (${formatMB(cinemaCacheState.cachedBytes)} / ${formatMB(cinemaCacheState.totalBytes)})`;
     } else {
       pill.className = "cache-status-pill is-pending";
       pill.textContent = "Offline cinema cache not complete yet";
@@ -1447,7 +1457,7 @@
   }
   function registerCinemaSW() {
     if (!location.protocol.startsWith("http") || !("serviceWorker" in navigator)) return;
-    const swUrl = new URL("sw.js?v=why29", document.baseURI);
+    const swUrl = new URL("sw.js?v=why30", document.baseURI);
     const swScope = new URL("./", document.baseURI).pathname;
     navigator.serviceWorker.register(swUrl.href, { scope: swScope }).catch(() => {});
     try { navigator.storage?.persist?.().catch(() => {}); } catch {}
@@ -1503,46 +1513,77 @@
     document.documentElement.classList.remove("needs-cinema-load");
     if (!el) return;
     el.classList.add("is-leaving");
-    setTimeout(() => { el.classList.remove("is-active", "is-leaving"); }, 440);
+    setTimeout(() => { el.classList.remove("is-active", "is-leaving"); }, 420);
   }
-  function runCinemaCacheFill({ showOverlay = false } = {}) {
-    if (cinemaFillPromise) return cinemaFillPromise;
-    let dismissedEarly = !showOverlay || cinemaUserSkipped;
-    let onUnlockReady = null;
-    const earlyPromise = new Promise(r => { onUnlockReady = r; });
-
-    // Bind "Enter now" SYNCHRONOUSLY before any await so clicking it at millisecond 0 ALWAYS works instantly!
-    const skipBtnNow = document.getElementById("cl-skip-btn");
-    const loaderNow = document.getElementById("cinema-loader");
-    if (showOverlay && loaderNow && !cinemaUserSkipped) {
-      loaderNow.classList.add("is-active");
-      if (skipBtnNow) {
-        skipBtnNow.onclick = () => {
-          cinemaUserSkipped = true;
-          dismissedEarly = true;
-          dismissCinemaLoader();
-          onUnlockReady?.(false);
-        };
+  // Hydrate live wallpaper + No Cap + Wavy straight from SSD cache into instant 0 ms Blob URLs!
+  async function hydrateCoreMediaFromCache() {
+    if (cinemaHydratedBlobs) return;
+    cinemaHydratedBlobs = true;
+    const wp = document.getElementById("live-wallpaper-video");
+    const fallbackWp = () => {
+      if (wp && !wp.getAttribute("src")) {
+        wp.src = wp.dataset.src || "assets/iim-indore-live.mp4";
+        wp.load();
       }
-    } else if (showOverlay && cinemaUserSkipped) {
-      dismissCinemaLoader();
-      onUnlockReady?.(false);
+      initLiveWallpaper();
+    };
+    if (!location.protocol.startsWith("http") || !("caches" in window)) { fallbackWp(); return; }
+    try {
+      const cache = await caches.open(MEDIA_CACHE_NAME);
+      const bindBlob = async rel => {
+        const u = new URL(rel, document.baseURI); u.search = "";
+        const hit = await cache.match(u.href);
+        if (!hit) return null;
+        const b = await hit.blob();
+        const url = URL.createObjectURL(b);
+        whyBlobCache.set(rel, url);
+        return url;
+      };
+      const [wpUrl, ncUrl, wvUrl] = await Promise.all([
+        bindBlob("assets/iim-indore-live.mp4"),
+        bindBlob("assets/why/no-cap.mp3"),
+        bindBlob("assets/why/wavy.mp3")
+      ]);
+      if (wp) {
+        wp.src = wpUrl || wp.dataset.src || "assets/iim-indore-live.mp4";
+        wp.load();
+      }
+      bindWhyAudioElements();
+      if (whyNoCap && ncUrl) { whyNoCap.src = ncUrl; whyNoCap.load(); }
+      if (whyWavy && wvUrl) { whyWavy.src = wvUrl; whyWavy.load(); }
+      initLiveWallpaper();
+    } catch {
+      fallbackWp();
     }
+  }
+  // Mandatory full-asset download gate — NO skip button! Once 100% finishes, ZERO lag forever!
+  function runCinemaCacheFill({ showOverlay = true } = {}) {
+    if (cinemaFillPromise) return cinemaFillPromise;
+    const loader = document.getElementById("cinema-loader");
+    const retryBtn = document.getElementById("cl-retry-btn");
+    if (showOverlay && loader) {
+      document.documentElement.classList.add("needs-cinema-load");
+      loader.classList.remove("is-leaving");
+      loader.classList.add("is-active");
+    }
+    if (retryBtn) retryBtn.classList.remove("show");
 
     cinemaFillPromise = (async () => {
-      if (!location.protocol.startsWith("http") || !("caches" in window) || navigator.connection?.saveData) {
+      if (!location.protocol.startsWith("http") || !("caches" in window)) {
         dismissCinemaLoader();
         cinemaCacheState.status = "idle";
         updateCacheStatusUI();
-        onUnlockReady?.(false);
+        await hydrateCoreMediaFromCache();
         return false;
       }
       const manifest = await loadMediaManifest();
       if (!manifest || !Array.isArray(manifest.items) || !manifest.items.length) {
-        dismissCinemaLoader();
-        cinemaCacheState.status = "idle";
-        updateCacheStatusUI();
-        onUnlockReady?.(false);
+        const stageEl = document.getElementById("cl-stage");
+        if (stageEl) stageEl.textContent = "Could not load media list — check your connection.";
+        if (retryBtn) {
+          retryBtn.classList.add("show");
+          retryBtn.onclick = () => { cinemaFillPromise = null; runCinemaCacheFill({ showOverlay: true }); };
+        }
         return false;
       }
 
@@ -1550,108 +1591,129 @@
       const totalBytes = manifest.totalBytes || items.reduce((a, x) => a + (x.bytes || 0), 0);
       const cache = await caches.open(MEDIA_CACHE_NAME);
 
-      // Quick check if everything is already permanently cached on disk (<20ms)!
+      // Fast check against Cache API: reuse every single file already on disk!
       const missing = [];
       let doneBytes = 0;
+      let doneCount = 0;
       await Promise.all(items.map(async item => {
         const cleanUrl = new URL(item.url, document.baseURI);
         cleanUrl.search = "";
         const hit = await cache.match(cleanUrl.href);
-        if (hit) doneBytes += item.bytes || 0;
+        if (hit) { doneBytes += item.bytes || 0; doneCount++; }
         else missing.push(item);
       }));
 
-      cinemaCacheState = { status: missing.length ? "loading" : "ready", cachedBytes: doneBytes, totalBytes, cachedCount: items.length - missing.length, totalCount: items.length };
+      cinemaCacheState = { status: missing.length ? "loading" : "ready", cachedBytes: doneBytes, totalBytes, cachedCount: doneCount, totalCount: items.length };
       updateCacheStatusUI();
 
       if (!missing.length) {
         try { localStorage.setItem(CACHE_FLAG_KEY, "1"); } catch {}
+        await hydrateCoreMediaFromCache();
         dismissCinemaLoader();
-        onUnlockReady?.(true);
         return true;
+      }
+
+      // Ensure overlay is locked onscreen until 100% of missing assets are safely on disk
+      if (loader) {
+        document.documentElement.classList.add("needs-cinema-load");
+        loader.classList.remove("is-leaving");
+        loader.classList.add("is-active");
       }
 
       const barFill = document.getElementById("cl-bar-fill");
       const pctEl = document.getElementById("cl-pct");
       const mbEl = document.getElementById("cl-mb");
       const stageEl = document.getElementById("cl-stage");
-
+      const speedEl = document.getElementById("cl-speed");
+      const etaEl = document.getElementById("cl-eta");
+      const startTime = performance.now();
+      const baseBytes = doneBytes;
       let paintQueued = false;
+
       const groupLabels = {
-        wallpaper: "Caching full-quality live wallpaper & 4K canvas…",
-        audio: "Caching No Cap & Wavy lossless audio…",
-        photo: "Caching 4K Butterfly, Trophy, Podium & Vision Board photos…",
-        poster: "Caching native-resolution video posters…",
-        engine: "Caching HLS playback engine…",
-        video: "Caching full 2K / 1080p / 60fps videos…"
+        wallpaper: "Downloading live campus & 4K wallpaper…",
+        audio: "Downloading No Cap & Wavy lossless audio…",
+        engine: "Downloading HLS playback engine…",
+        poster: "Downloading native-resolution video posters…",
+        photo: "Downloading 4K Butterfly, Trophy, Podium & Vision Board…",
+        video: "Downloading full 2K / 1080p / 60fps videos…"
       };
       let currentGroup = missing[0]?.group || "wallpaper";
 
       const paintUI = () => {
         paintQueued = false;
-        cinemaCacheState.cachedBytes = Math.min(totalBytes, doneBytes);
-        const ratio = totalBytes > 0 ? Math.min(1, doneBytes / totalBytes) : 1;
-        if (showOverlay && !dismissedEarly) {
-          if (barFill) barFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
-          if (pctEl) pctEl.textContent = `${Math.round(ratio * 100)}%`;
-          if (mbEl) mbEl.textContent = `${formatMB(Math.min(totalBytes, doneBytes))} / ${formatMB(totalBytes)}`;
-          if (stageEl) stageEl.textContent = groupLabels[currentGroup] || "Caching max-quality media…";
-        }
+        const clamped = Math.min(totalBytes, doneBytes);
+        cinemaCacheState.cachedBytes = clamped;
+        const ratio = totalBytes > 0 ? Math.min(1, clamped / totalBytes) : 1;
+        const elapsedSec = Math.max(0.25, (performance.now() - startTime) / 1000);
+        const downloadedNow = Math.max(0, clamped - baseBytes);
+        const bps = downloadedNow / elapsedSec;
+        const remBytes = Math.max(0, totalBytes - clamped);
+        if (barFill) barFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+        if (pctEl) pctEl.textContent = `${Math.floor(ratio * 100)}%`;
+        if (mbEl) mbEl.textContent = `${formatMB(clamped)} / ${formatMB(totalBytes)}`;
+        if (speedEl) speedEl.textContent = `${formatSpeed(bps)} · ${doneCount}/${items.length} files`;
+        if (etaEl) etaEl.textContent = remBytes > 0 ? formatETA(remBytes / Math.max(1000, bps)) : "Ready!";
+        if (stageEl) stageEl.textContent = groupLabels[currentGroup] || "Downloading max-quality media…";
         updateCacheStatusUI();
       };
       const schedulePaint = () => { if (!paintQueued) { paintQueued = true; requestAnimationFrame(paintUI); } };
+      paintUI();
 
-      if (showOverlay && !dismissedEarly) paintUI();
-      else onUnlockReady?.(false);
-
-      const workers = 6;
+      // 10 parallel HTTP/2 workers + up to 4 retries per file for fastest possible zero-gap caching!
+      const workers = 10;
       let qi = 0;
-      let hadError = false;
+      let failedItems = 0;
       cinemaBgRunning = true;
-      const finishWork = (async () => {
-        const runWorker = async workerIdx => {
-          while (qi < missing.length) {
-            // If user clicked "Enter now", exit extra workers immediately — only 2 polite workers finish in background!
-            if (dismissedEarly && workerIdx >= 2) return;
-            // Give 100% bandwidth to any open Spotlight 2K/1080p video!
-            if (document.body.classList.contains("why-spotlight-open")) {
-              await new Promise(r => setTimeout(r, 400));
-              continue;
-            }
-            const item = missing[qi++];
-            currentGroup = item.group || currentGroup;
-            schedulePaint();
-            let ok = false;
-            for (let attempt = 0; attempt < 2 && !ok; attempt++) {
-              try {
-                await fetchIntoCacheWithProgress(cache, item, b => { doneBytes += b; schedulePaint(); });
-                ok = true;
-              } catch {
-                if (attempt === 1) hadError = true;
-              }
+
+      const runWorker = async () => {
+        while (qi < missing.length) {
+          const item = missing[qi++];
+          currentGroup = item.group || currentGroup;
+          schedulePaint();
+          let ok = false;
+          for (let attempt = 0; attempt < 4 && !ok; attempt++) {
+            let added = 0;
+            try {
+              await fetchIntoCacheWithProgress(cache, item, b => { added += b; doneBytes += b; schedulePaint(); });
+              ok = true;
+              doneCount++;
+            } catch {
+              doneBytes = Math.max(baseBytes, doneBytes - added);
+              if (attempt < 3) await new Promise(r => setTimeout(r, 400 * (attempt + 1)));
             }
           }
-        };
-        await Promise.all(Array.from({ length: Math.min(workers, missing.length) }, (_, idx) => runWorker(idx)));
-        cinemaBgRunning = false;
-        if (!hadError) {
-          cinemaCacheState = { status: "ready", cachedBytes: totalBytes, totalBytes, cachedCount: items.length, totalCount: items.length };
-          try { localStorage.setItem(CACHE_FLAG_KEY, "1"); } catch {}
-        } else {
-          cinemaCacheState.status = "partial";
+          if (!ok) failedItems++;
+          schedulePaint();
         }
-        paintUI();
-        if (!dismissedEarly) {
-          if (stageEl) stageEl.textContent = hadError ? "Almost ready — remaining items will retry cleanly." : "100% cached · Zero lag unlocked!";
-          setTimeout(() => { dismissCinemaLoader(); onUnlockReady?.(!hadError); }, 260);
+      };
+
+      await Promise.all(Array.from({ length: Math.min(workers, missing.length) }, runWorker));
+      cinemaBgRunning = false;
+
+      if (failedItems > 0) {
+        cinemaCacheState.status = "partial";
+        if (stageEl) stageEl.textContent = `${failedItems} file(s) interrupted — tap Retry to finish.`;
+        if (retryBtn) {
+          retryBtn.classList.add("show");
+          retryBtn.onclick = () => { cinemaFillPromise = null; runCinemaCacheFill({ showOverlay: true }); };
         }
         updateCacheStatusUI();
-      })();
+        return false;
+      }
 
-      if (showOverlay) return earlyPromise.finally(() => { cinemaFillPromise = null; });
-      finishWork.finally(() => { cinemaFillPromise = null; });
-      return finishWork;
-    })();
+      cinemaCacheState = { status: "ready", cachedBytes: totalBytes, totalBytes, cachedCount: items.length, totalCount: items.length };
+      try { localStorage.setItem(CACHE_FLAG_KEY, "1"); } catch {}
+      paintUI();
+      if (pctEl) pctEl.textContent = "100%";
+      if (barFill) barFill.style.transform = "scaleX(1)";
+      if (stageEl) stageEl.textContent = "100% downloaded · Launching zero-lag cinema…";
+      await hydrateCoreMediaFromCache();
+      await new Promise(r => setTimeout(r, 220));
+      dismissCinemaLoader();
+      updateCacheStatusUI();
+      return true;
+    })().finally(() => { cinemaFillPromise = null; });
     return cinemaFillPromise;
   }
   async function redownloadCinemaCache() {
@@ -1660,7 +1722,7 @@
       return;
     }
     try { localStorage.removeItem(CACHE_FLAG_KEY); } catch {}
-    cinemaUserSkipped = false;
+    cinemaHydratedBlobs = false;
     cinemaFillPromise = null;
     try { await caches.delete(MEDIA_CACHE_NAME); } catch {}
     whyWarmedUrls.clear();
@@ -1671,21 +1733,42 @@
     if (loader) loader.classList.remove("is-leaving");
     runCinemaCacheFill({ showOverlay: true });
   }
-  function initCinemaCacheGate(onReady) {
+  async function initCinemaCacheGate(onReady) {
     registerCinemaSW();
-    if (!location.protocol.startsWith("http") || !("caches" in window) || navigator.connection?.saveData) {
+    if (!location.protocol.startsWith("http") || !("caches" in window)) {
       dismissCinemaLoader();
+      await hydrateCoreMediaFromCache();
       onReady?.();
       return;
     }
     const alreadyDone = localStorage.getItem(CACHE_FLAG_KEY) === "1";
     if (alreadyDone) {
-      dismissCinemaLoader();
-      onReady?.();
-      // Quietly verify cache integrity after first paint so deleted disk cache heals cleanly!
-      setTimeout(() => { runCinemaCacheFill({ showOverlay: false }); }, 1500);
-    } else {
-      runCinemaCacheFill({ showOverlay: true }).then(() => onReady?.());
+      // Fast <15ms integrity check: confirm Cache API actually still holds all assets!
+      try {
+        const cache = await caches.open(MEDIA_CACHE_NAME);
+        const keys = await cache.keys();
+        if (keys.length >= 220) {
+          cinemaCacheState = { status: "ready", cachedBytes: 153817574, totalBytes: 153817574, cachedCount: keys.length, totalCount: keys.length };
+          updateCacheStatusUI();
+          await hydrateCoreMediaFromCache();
+          dismissCinemaLoader();
+          onReady?.();
+          return;
+        }
+      } catch {}
+    }
+    // Not fully cached -> mandatory download screen (NO skip!) until 100% ready!
+    const ok = await runCinemaCacheFill({ showOverlay: true });
+    if (ok) onReady?.();
+    else {
+      // Wait for user to retry cleanly until all files succeed
+      const waitLoop = async () => {
+        while (cinemaCacheState.status !== "ready") {
+          await new Promise(r => setTimeout(r, 600));
+        }
+        onReady?.();
+      };
+      waitLoop();
     }
   }
 
@@ -1754,7 +1837,193 @@
     if (!wpRampRaf) wp.playbackRate = WP_CRUISE_SPEED;
     if (wp.paused) wp.play?.().catch(() => {});
   }
+  /* ---- 120fps Cinematic Campus Wind, Drifting Clouds, Rolling Meadow Sun & Individual Floating Petals FX ---- */
+  let wpFxStarted = false;
+  function initWallpaperAtmosphereFX() {
+    if (wpFxStarted) return;
+    const cv = document.getElementById("wallpaper-fx-canvas");
+    if (!cv) return;
+    const ctx = cv.getContext("2d");
+    if (!ctx) return;
+    wpFxStarted = true;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    let W = 0, H = 0, dpr = 1;
+    const resize = () => {
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      cv.width = Math.round(W * dpr);
+      cv.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener("resize", resize);
+
+    // 1. Drifting feathered golden/cream clouds across upper sky behind flag & arches
+    const clouds = Array.from({ length: 7 }, (_, i) => ({
+      x: (i / 7) * 1.4 - 0.2,
+      y: 0.04 + Math.random() * 0.19,
+      w: 0.22 + Math.random() * 0.24,
+      h: 0.055 + Math.random() * 0.06,
+      sp: 0.008 + Math.random() * 0.009,
+      a: 0.12 + Math.random() * 0.10,
+      ph: Math.random() * Math.PI * 2,
+      warm: Math.random() > 0.4
+    }));
+
+    // 2. Curved sunlit wind streams drifting across the campus in organic gusts
+    const gusts = Array.from({ length: 9 }, () => ({
+      x: Math.random() * 1.3 - 0.15,
+      y: 0.16 + Math.random() * 0.66,
+      len: 0.16 + Math.random() * 0.22,
+      sp: 0.055 + Math.random() * 0.075,
+      amp: 8 + Math.random() * 16,
+      ph: Math.random() * Math.PI * 2,
+      a: 0.09 + Math.random() * 0.11,
+      lw: 1.1 + Math.random() * 1.3
+    }));
+
+    // 3. Individual wildflower-colored petals (each with independent phase, spin, tilt & parallax depth!)
+    const petalCols = ["#fb7185", "#fbbf24", "#f472b6", "#fb923c", "#fde68a", "#fff7ed", "#fda4af"];
+    const petals = Array.from({ length: 42 }, () => {
+      const depth = 0.45 + Math.random() * 0.85;
+      return {
+        x: Math.random(),
+        y: 0.12 + Math.random() * 0.90,
+        sz: (3.2 + Math.random() * 4.4) * depth,
+        vx: (0.018 + Math.random() * 0.028) * depth,
+        vy: (-0.006 + Math.random() * 0.018) * depth,
+        rot: Math.random() * Math.PI * 2,
+        vr: (Math.random() - 0.5) * 2.8,
+        swayPh: Math.random() * Math.PI * 2,
+        swayFrq: 1.2 + Math.random() * 2.1,
+        tiltPh: Math.random() * Math.PI * 2,
+        a: 0.48 + Math.random() * 0.42,
+        c: petalCols[Math.floor(Math.random() * petalCols.length)]
+      };
+    });
+
+    // 4. Luminous golden pollen motes floating individually over the meadow
+    const motes = Array.from({ length: 34 }, () => ({
+      x: Math.random(),
+      y: 0.44 + Math.random() * 0.54,
+      r: 0.9 + Math.random() * 2.1,
+      vx: 0.009 + Math.random() * 0.016,
+      vy: -0.004 - Math.random() * 0.010,
+      ph: Math.random() * Math.PI * 2,
+      sp: 1.1 + Math.random() * 1.9
+    }));
+
+    let last = performance.now();
+    let tGlobal = 0;
+    const draw = now => {
+      if (document.hidden) { last = now; requestAnimationFrame(draw); return; }
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const wp = document.getElementById("live-wallpaper-video");
+      // Sync FX energy directly to the 3.6x -> 1.5x live wallpaper motion ramp!
+      const speedMul = Math.max(0.9, Math.min(3.6, (wp && wp.playbackRate) ? wp.playbackRate : 1.5)) / 1.5;
+      tGlobal += dt * speedMul;
+      const gustWave = 0.72 + 0.55 * (0.5 + 0.5 * Math.sin(tGlobal * 0.65));
+      const effDt = dt * speedMul * gustWave;
+
+      ctx.clearRect(0, 0, W, H);
+
+      // Rolling diagonal sunlit breeze bands across the wildflower meadow (gives individual flower patches living light!)
+      const bandX = ((tGlobal * 0.09) % 1.8) - 0.4;
+      const meadowGrad = ctx.createLinearGradient(bandX * W, H * 0.58, (bandX + 0.36) * W, H * 1.0);
+      meadowGrad.addColorStop(0, "rgba(255, 224, 150, 0)");
+      meadowGrad.addColorStop(0.5, "rgba(255, 220, 140, 0.13)");
+      meadowGrad.addColorStop(1, "rgba(255, 224, 150, 0)");
+      ctx.fillStyle = meadowGrad;
+      ctx.fillRect(0, H * 0.56, W, H * 0.44);
+
+      // Drifting sky clouds
+      for (const cl of clouds) {
+        cl.x += cl.sp * effDt;
+        if (cl.x - cl.w > 1.15) cl.x = -cl.w - 0.08;
+        const cx = cl.x * W;
+        const cy = (cl.y + Math.sin(tGlobal * 0.35 + cl.ph) * 0.008) * H;
+        const rx = cl.w * W;
+        const ry = cl.h * H;
+        const g = ctx.createRadialGradient(cx, cy, ry * 0.1, cx, cy, rx);
+        const col = cl.warm ? "255, 232, 200" : "255, 248, 240";
+        g.addColorStop(0, `rgba(${col}, ${cl.a.toFixed(3)})`);
+        g.addColorStop(0.55, `rgba(${col}, ${(cl.a * 0.45).toFixed(3)})`);
+        g.addColorStop(1, `rgba(${col}, 0)`);
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(1, ry / rx);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Sweeping translucent wind ribbons
+      for (const gs of gusts) {
+        gs.x += gs.sp * effDt;
+        if (gs.x - gs.len > 1.2) { gs.x = -gs.len - 0.1; gs.y = 0.16 + Math.random() * 0.68; }
+        const x0 = gs.x * W;
+        const x1 = (gs.x + gs.len) * W;
+        const yBase = gs.y * H;
+        const wave = Math.sin(tGlobal * 1.4 + gs.ph) * gs.amp;
+        const wg = ctx.createLinearGradient(x0, yBase, x1, yBase);
+        wg.addColorStop(0, "rgba(255, 246, 230, 0)");
+        wg.addColorStop(0.45, `rgba(255, 242, 220, ${(gs.a * Math.min(1.4, gustWave)).toFixed(3)})`);
+        wg.addColorStop(1, "rgba(255, 246, 230, 0)");
+        ctx.strokeStyle = wg;
+        ctx.lineWidth = gs.lw;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(x0, yBase);
+        ctx.bezierCurveTo(x0 + (x1 - x0) * 0.35, yBase - wave, x0 + (x1 - x0) * 0.68, yBase + wave * 0.9, x1, yBase - wave * 0.25);
+        ctx.stroke();
+      }
+
+      // Individual fluttering wildflower petals
+      for (const p of petals) {
+        p.x += (p.vx + Math.sin(tGlobal * p.swayFrq + p.swayPh) * 0.011) * effDt;
+        p.y += (p.vy + Math.cos(tGlobal * (p.swayFrq * 0.85) + p.swayPh) * 0.012) * effDt;
+        p.rot += p.vr * effDt;
+        if (p.x > 1.08) { p.x = -0.05; p.y = 0.18 + Math.random() * 0.80; }
+        if (p.y > 1.06) p.y = 0.15;
+        if (p.y < -0.05) p.y = 0.95;
+        const squash = 0.38 + 0.62 * Math.abs(Math.sin(tGlobal * 2.1 + p.tiltPh));
+        ctx.save();
+        ctx.translate(p.x * W, p.y * H);
+        ctx.rotate(p.rot);
+        ctx.scale(1, squash);
+        ctx.globalAlpha = p.a;
+        ctx.fillStyle = p.c;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.sz, p.sz * 0.56, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Golden luminous pollen motes
+      for (const m of motes) {
+        m.x += m.vx * effDt;
+        m.y += (m.vy + Math.sin(tGlobal * m.sp + m.ph) * 0.008) * effDt;
+        if (m.x > 1.04) m.x = -0.03;
+        if (m.y < 0.36) { m.y = 0.98; m.x = Math.random(); }
+        const pulse = 0.30 + 0.65 * (0.5 + 0.5 * Math.sin(tGlobal * m.sp * 1.3 + m.ph));
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = "#fde68a";
+        ctx.beginPath();
+        ctx.arc(m.x * W, m.y * H, m.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      requestAnimationFrame(draw);
+    };
+    requestAnimationFrame(draw);
+  }
   function initLiveWallpaper() {
+    initWallpaperAtmosphereFX();
     const wp = document.getElementById("live-wallpaper-video");
     if (!wp) return;
     let rampedOnce = false;
@@ -2374,6 +2643,19 @@
     document.querySelectorAll("#view-why .has-spot-row").forEach(x => x.classList.remove("has-spot-row"));
     document.querySelectorAll("#view-why .is-spot-origin").forEach(x => x.classList.remove("is-spot-origin"));
   }
+  function fitWhySpotlightStage(v, aspect) {
+    const sp = document.getElementById("why-spotlight");
+    const stage = sp?.querySelector(".why-spotlight-stage");
+    if (!sp || !stage || !v) return { dstW: 0, dstH: 0 };
+    const isFull = Boolean(v.fullMorph);
+    const maxW = isFull ? (window.innerWidth * 0.94) : Math.min(window.innerWidth * 0.88, 980);
+    const maxH = window.innerHeight * (isFull ? 0.91 : 0.85);
+    let dstW = maxH * aspect, dstH = maxH;
+    if (dstW > maxW) { dstW = maxW; dstH = maxW / aspect; }
+    stage.style.width = `${Math.round(dstW)}px`;
+    stage.style.height = `${Math.round(dstH)}px`;
+    return { dstW, dstH };
+  }
   function openWhySpotlight(spotIdx, resumeTime = null, sourceTile = null) {
     whyCurSpotIdx = (spotIdx + WHY_SPOTLIGHT_VIDEOS.length) % WHY_SPOTLIGHT_VIDEOS.length;
     const v = WHY_SPOTLIGHT_VIDEOS[whyCurSpotIdx];
@@ -2382,6 +2664,13 @@
     const srcRect = originTile ? originTile.getBoundingClientRect() : null;
     const defaultAspect = v.ratio === "landscape" ? (16 / 9) : (9 / 16);
     const aspect = (originVid && originVid.videoWidth && originVid.videoHeight) ? (originVid.videoWidth / originVid.videoHeight) : defaultAspect;
+    const isFull = Boolean(v.fullMorph);
+
+    // Same fullscreen mechanism for Reflection AND Dance ("DON'T CLICK"): enter true fullscreen synchronously if not already in it!
+    if (isFull && !document.fullscreenElement) {
+      const rf = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
+      if (rf) { try { Promise.resolve(rf.call(document.documentElement)).catch(() => {}); } catch {} }
+    }
 
     stopWhyInlineHover();
     clearSpotOriginClasses();
@@ -2395,7 +2684,6 @@
     const ghost = document.getElementById("why-spot-ghost");
     if (!sp || !stage || !whySpotVid) return;
     const alreadyOpen = sp.classList.contains("open");
-    const isFull = Boolean(v.fullMorph);
 
     pauseWhyWavyNow();
     sp.classList.toggle("is-full-morph", isFull);
@@ -2416,12 +2704,7 @@
     const initRel = Math.max(0, startT - minT);
 
     // Compute exact destination stage dimensions BEFORE metadata loads so aspect ratio never snaps!
-    const maxW = isFull ? (window.innerWidth * 0.94) : Math.min(window.innerWidth * 0.88, 980);
-    const maxH = window.innerHeight * (isFull ? 0.91 : 0.85);
-    let dstW = maxH * aspect, dstH = maxH;
-    if (dstW > maxW) { dstW = maxW; dstH = maxW / aspect; }
-    stage.style.width = `${Math.round(dstW)}px`;
-    stage.style.height = `${Math.round(dstH)}px`;
+    const { dstW, dstH } = fitWhySpotlightStage(v, aspect);
 
     whySpotVid.dataset.clipStart = v.start != null ? String(v.start) : "";
     whySpotVid.dataset.clipEnd = v.end != null ? String(v.end) : "";
@@ -2963,6 +3246,18 @@
     el.querySelector("#why-spot-next").addEventListener("click", () => stepSpot(1));
     spotEl.addEventListener("click", e => { if (e.target.id === "why-spotlight") closeWhySpotlight(); });
     whySpotVid.addEventListener("ended", closeWhySpotlight);
+    const refitOpenSpotlight = () => {
+      if (!spotEl.classList.contains("open")) return;
+      const v = WHY_SPOTLIGHT_VIDEOS[whyCurSpotIdx];
+      if (!v) return;
+      const asp = (whySpotVid.videoWidth && whySpotVid.videoHeight)
+        ? (whySpotVid.videoWidth / whySpotVid.videoHeight)
+        : (v.ratio === "landscape" ? (16 / 9) : (9 / 16));
+      fitWhySpotlightStage(v, asp);
+    };
+    window.addEventListener("resize", refitOpenSpotlight);
+    document.addEventListener("fullscreenchange", refitOpenSpotlight);
+    document.addEventListener("webkitfullscreenchange", refitOpenSpotlight);
 
     // Context-aware Wavy: scrolling UP out of all videos starts Wavy IMMEDIATELY with zero 6s wait!
     function replayWhyNoCapIntro() {
@@ -3325,7 +3620,9 @@
 
   const initRoute = parseRouteFromState(null, true);
   state.activeTab = initRoute.tab;
-  applyGlassVars(); renderAll(); initLiveWallpaper();
+  applyGlassVars(); renderAll();
+  // Show subtle sky/wind FX on the crisp 4K poster even behind the mandatory download screen!
+  initWallpaperAtmosphereFX();
   const bootAfterCache = () => {
     if (initRoute.chId) {
       pushRoute(initRoute.tab, initRoute.chId, true);

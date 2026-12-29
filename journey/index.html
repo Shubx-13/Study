@@ -8,11 +8,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <title>Journey — IIM Indore 2027</title>
-  <link rel="icon" type="image/x-icon" href="favicon.ico?v=why29" />
-  <link rel="shortcut icon" type="image/x-icon" href="favicon.ico?v=why29" />
-  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon.png?v=why29" />
-  <link rel="icon" type="image/png" sizes="128x128" href="assets/favicon.png?v=why29" />
-  <link rel="apple-touch-icon" sizes="180x180" href="assets/favicon.png?v=why29" />
+  <link rel="icon" type="image/x-icon" href="favicon.ico?v=why30" />
+  <link rel="shortcut icon" type="image/x-icon" href="favicon.ico?v=why30" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon.png?v=why30" />
+  <link rel="icon" type="image/png" sizes="128x128" href="assets/favicon.png?v=why30" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/favicon.png?v=why30" />
   <link rel="preload" as="image" href="assets/iim-indore-wallpaper.webp" fetchpriority="high" />
   <link rel="preload" as="image" href="assets/iim-indore-portrait.webp" media="(max-width: 760px)" fetchpriority="high" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -21,12 +21,12 @@
   <script>
     if (/\/why\/?$/i.test(location.pathname) || location.hash.startsWith("#why")) document.documentElement.classList.add("pre-why");
     try {
-      if (location.protocol.startsWith("http") && !navigator.connection?.saveData && localStorage.getItem("cinema_cache_v24") !== "1") {
+      if (location.protocol.startsWith("http") && localStorage.getItem("cinema_cache_v30") !== "1") {
         document.documentElement.classList.add("needs-cinema-load");
       }
     } catch {}
   </script>
-  <link rel="stylesheet" href="styles.css?v=why29" />
+  <link rel="stylesheet" href="styles.css?v=why30" />
 </head>
 <body data-mood="balanced" data-glass="frosted">
   <!-- First-Load Apple Liquid Glass Cinema Preloader (Caches 100% Max-Quality Media Once -> 0 ms Lag Forever!) -->
@@ -34,15 +34,19 @@
     <div class="cinema-loader-card">
       <div class="cl-avatar"><img src="assets/favicon.png" alt="Shubham" /></div>
       <h2 class="cl-title">Preparing Cinema Quality</h2>
-      <p class="cl-sub">Caching full-quality wallpaper, audio, 4K photos &amp; 2K/1080p videos once on this device — zero lag every visit after.</p>
+      <p class="cl-sub">Downloading full-quality campus wallpaper, audio, 4K photos &amp; 2K/1080p videos once on this device — zero lag every visit after.</p>
       <div class="cl-bar-track"><div class="cl-bar-fill" id="cl-bar-fill"></div></div>
       <div class="cl-stats">
         <span id="cl-pct">0%</span>
         <span id="cl-mb">0.0 / -- MB</span>
       </div>
+      <div class="cl-meta-row">
+        <span id="cl-speed">--</span>
+        <span id="cl-eta">Calculating…</span>
+      </div>
       <div class="cl-stage" id="cl-stage">Starting offline cache…</div>
-      <button class="cl-skip" id="cl-skip-btn" type="button">Enter now (finish in background)</button>
-      <div class="cl-note">Only runs once per device. Repeat opens are instant.</div>
+      <button class="cl-skip" id="cl-retry-btn" type="button">↻ Retry remaining files</button>
+      <div class="cl-note">Wait once until 100% — every open after this is instant with zero lag.</div>
     </div>
   </div>
 
@@ -50,7 +54,8 @@
   <div class="wallpaper-layer" aria-hidden="true">
     <img class="wallpaper-poster" src="assets/iim-indore-wallpaper.webp" alt="" />
     <img class="wallpaper-portrait-bg" src="assets/iim-indore-portrait.webp" alt="" />
-    <video class="wallpaper-video" id="live-wallpaper-video" src="assets/iim-indore-live.mp4" poster="assets/iim-indore-wallpaper.webp" autoplay loop muted playsinline preload="auto"></video>
+    <video class="wallpaper-video" id="live-wallpaper-video" data-src="assets/iim-indore-live.mp4" poster="assets/iim-indore-wallpaper.webp" autoplay loop muted playsinline preload="none"></video>
+    <canvas id="wallpaper-fx-canvas" class="wallpaper-fx-canvas" aria-hidden="true"></canvas>
   </div>
   <div class="wallpaper-scrim" aria-hidden="true"></div>
 
@@ -185,7 +190,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="data.js?v=why29" defer></script>
-  <script src="app.js?v=why29" defer></script>
+  <script src="data.js?v=why30" defer></script>
+  <script src="app.js?v=why30" defer></script>
 </body>
 </html>
