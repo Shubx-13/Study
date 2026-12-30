@@ -1469,7 +1469,7 @@
   }
   function registerCinemaSW() {
     if (!location.protocol.startsWith("http") || !("serviceWorker" in navigator)) return;
-    const swUrl = new URL("sw.js?v=why36", document.baseURI);
+    const swUrl = new URL("sw.js?v=why37", document.baseURI);
     const swScope = new URL("./", document.baseURI).pathname;
     navigator.serviceWorker.register(swUrl.href, { scope: swScope }).catch(() => {});
     try { navigator.storage?.persist?.().catch(() => {}); } catch {}
@@ -2879,12 +2879,15 @@
     const allIdx = WHY_ALL_VIDEOS.findIndex(x => x.id === v.id);
     const thumbSrc = v.thumb ? (whyBlobCache.get(v.thumb) || v.thumb) : "";
     const posterOverlay = thumbSrc ? `<img class="why-tile-poster" src="${thumbSrc}" data-raw-src="${v.thumb}" alt="" loading="eager" decoding="async" onerror="if(this.dataset.rawSrc && this.src!==this.dataset.rawSrc && !this.dataset.retried){this.dataset.retried='1';this.src=this.dataset.rawSrc;}" />` : "";
+    const safeCap = v.caption ? v.caption.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;") : "";
+    const capHtml = safeCap ? `<p class="why-spoiler-caption">${safeCap}</p>` : "";
     const spoilerHtml = v.spoiler ? `
       <div class="why-spoiler-cover">
         <canvas class="why-spoiler-canvas" aria-hidden="true"></canvas>
         <div class="why-spoiler-taunt"><span>DON'T</span><span>CLICK</span></div>
+        ${capHtml}
       </div>` : "";
-    const tileHtml = `<div class="why-vid-tile ${v.ratio === "landscape" ? "is-landscape" : "is-portrait"} ${v.spoiler ? "is-spoiler-locked" : ""}" data-vid-id="${v.id}" data-hls="${v.hls}" data-open-vid-idx="${allIdx}" data-has-spoiler="${v.spoiler ? "1" : ""}" role="button" tabindex="0">
+    return `<div class="why-vid-tile ${v.ratio === "landscape" ? "is-landscape" : "is-portrait"} ${v.spoiler ? "is-spoiler-locked" : ""}" data-vid-id="${v.id}" data-hls="${v.hls}" data-open-vid-idx="${allIdx}" data-has-spoiler="${v.spoiler ? "1" : ""}" role="button" tabindex="0">
       <video preload="none" muted loop playsinline data-start="${v.start ?? ""}" data-end="${v.end ?? ""}"></video>
       ${posterOverlay}
       <div class="why-play-glyph"><span class="why-play-circle">▶</span></div>
@@ -2896,9 +2899,6 @@
         <span class="wt-t">0:00</span>
       </div>
     </div>`;
-    if (!v.caption) return tileHtml;
-    const safeCap = v.caption.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    return `<div class="why-vid-slot">${tileHtml}<p class="why-vid-caption">${safeCap}</p></div>`;
   }
   function buildWhyDOM() {
     if (whyBuilt) return;
@@ -2940,13 +2940,13 @@
               </svg>
             </aside>
 
-            <!-- Exact Resume Villa Portrait linking to Resume GitHub + Centered Overlapping Quote -->
+            <!-- Exact Resume Villa Portrait (1x view · 2x Resume GitHub) + Centered Overlapping Quote -->
             <div class="why-villa-col">
-              <a class="why-villa-link" href="https://shubx-13.github.io/Resume/" target="_blank" rel="noopener noreferrer" aria-label="Visit Shubham's Resume website">
+              <button class="why-villa-link" type="button" data-open-photo-idx="0" data-ext-url="https://shubx-13.github.io/Resume/" aria-label="View portrait or double-click to visit Resume">
                 <div class="why-villa-frame">
                   <img src="assets/why/villa.webp" alt="Shubham beside pink bougainvillea" decoding="async"/>
                 </div>
-              </a>
+              </button>
               <div class="why-villa-quote">
                 <p><em>“Sometimes you <strong>BECOME</strong> what you don't want to be..</em></p>
                 <p><em>But maybe it's the <strong>JOURNEY</strong> you need to cross to <strong>BECOME</strong> what you want to be.”</em></p>
@@ -2977,15 +2977,15 @@
         </div>
 
         <div class="why-container">
-          <!-- Row 1: Mountain View + Trophies (LinkedIn) -->
+          <!-- Row 1: Mountain View + Trophies (1x view · 2x LinkedIn) -->
           <div class="why-board-row-2">
             <figure class="why-shot tall" data-open-photo-idx="1"><img src="assets/why/mountain.webp" alt="" class="pos-center" loading="lazy" decoding="async"/></figure>
-            <figure class="why-shot tall"><a class="why-shot-link" href="https://www.linkedin.com/in/shubx13/" target="_blank" rel="noopener noreferrer" aria-label="Visit Shubham's LinkedIn profile"><img src="assets/why/trophy.webp" alt="Trophies and awards" class="pos-center" loading="lazy" decoding="async"/></a></figure>
+            <figure class="why-shot tall" data-open-photo-idx="2" data-ext-url="https://www.linkedin.com/in/shubx13/" aria-label="View trophies or double-click to visit LinkedIn"><img src="assets/why/trophy.webp" alt="Trophies and awards" class="pos-center" loading="lazy" decoding="async"/></figure>
           </div>
 
-          <!-- Row 2: Foundation Day FULL showcase (Main Instagram) -->
+          <!-- Row 2: Foundation Day FULL showcase (1x view · 2x Main Instagram) -->
           <div class="why-board-full">
-            <figure class="why-shot natural"><a class="why-shot-link" href="https://www.instagram.com/shubx.13/" target="_blank" rel="noopener noreferrer" aria-label="Visit Shubham's Instagram (@shubx.13)"><img src="assets/why/foundation-day.webp" alt="Foundation Day stage" loading="lazy" decoding="async"/></a></figure>
+            <figure class="why-shot natural" data-open-photo-idx="3" data-ext-url="https://www.instagram.com/shubx.13/" aria-label="View Foundation Day or double-click to visit Instagram"><img src="assets/why/foundation-day.webp" alt="Foundation Day stage" loading="lazy" decoding="async"/></figure>
           </div>
 
           <!-- Row 3: Full IIM Indore Quote Wallpaper (ZERO black bars!) + Podium (RIGHT!) -->
@@ -2994,9 +2994,9 @@
             <figure class="why-shot poster" data-open-photo-idx="5"><img src="assets/why/podium.webp" alt="" class="pos-podium" loading="lazy" decoding="async"/></figure>
           </div>
 
-          <!-- Row 4: Butterfly Effect centered (Secondary Instagram @somecrazyimages) -->
+          <!-- Row 4: Butterfly Effect centered (1x view · 2x Secondary Instagram @somecrazyimages) -->
           <div class="why-board-center">
-            <figure class="why-shot butterfly"><a class="why-shot-link" href="https://www.instagram.com/somecrazyimages/" target="_blank" rel="noopener noreferrer" aria-label="Visit Instagram (@somecrazyimages)"><img src="assets/why/butterfly-effect.webp" alt="The Butterfly Effect" loading="lazy" decoding="async"/></a></figure>
+            <figure class="why-shot butterfly" data-open-photo-idx="6" data-ext-url="https://www.instagram.com/somecrazyimages/" aria-label="View Butterfly Effect or double-click to visit @somecrazyimages"><img src="assets/why/butterfly-effect.webp" alt="The Butterfly Effect" loading="lazy" decoding="async"/></figure>
           </div>
 
           <!-- Row 5: Flower Bicycle + Inside Court + IIM Indore Badminton Court (RIGHT, ZERO black bars!) -->
@@ -3104,8 +3104,32 @@
       else scheduleWhyWavyAfterBuffer(true);
     });
 
-    // Isolated fullscreen image bindings
-    el.querySelectorAll("[data-open-photo-idx]").forEach(c => c.addEventListener("click", () => renderWhyLightbox(Number(c.dataset.openPhotoIdx))));
+    // Single-click opens Lightbox; Double-click on cards with data-ext-url opens embedded external link!
+    el.querySelectorAll("[data-open-photo-idx]").forEach(c => {
+      const idx = Number(c.dataset.openPhotoIdx);
+      const extUrl = c.dataset.extUrl;
+      if (!extUrl) {
+        c.addEventListener("click", () => renderWhyLightbox(idx));
+        return;
+      }
+      let tapTimer = 0, lastTapAt = 0;
+      c.addEventListener("click", e => {
+        const now = performance.now();
+        if (e.detail >= 2 || (now - lastTapAt) < 300) {
+          clearTimeout(tapTimer);
+          tapTimer = 0;
+          lastTapAt = 0;
+          window.open(extUrl, "_blank", "noopener,noreferrer");
+          return;
+        }
+        lastTapAt = now;
+        clearTimeout(tapTimer);
+        tapTimer = setTimeout(() => {
+          tapTimer = 0;
+          renderWhyLightbox(idx);
+        }, 260);
+      });
+    });
     el.querySelector("#why-img-close").addEventListener("click", closeWhyLightbox);
     el.querySelector("#why-img-prev").addEventListener("click", () => renderWhyLightbox(whyCurPhotoIdx - 1));
     el.querySelector("#why-img-next").addEventListener("click", () => renderWhyLightbox(whyCurPhotoIdx + 1));
