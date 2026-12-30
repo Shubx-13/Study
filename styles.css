@@ -1776,7 +1776,7 @@ body.why-spotlight-open .why-float-bar { opacity: 0.22; pointer-events: none; }
 }
 /* Warm Orange Translucent Cinema Dim for Dance — bright warm orange halo around frame, ~20% blacker ONLY in outer perimeter */
 .why-spotlight.is-cinema-dim {
-  background: radial-gradient(ellipse 40% 72% at 50% 50%, rgba(214, 98, 34, 0.16) 0%, rgba(164, 66, 22, 0.34) 48%, rgba(22, 9, 5, 0.72) 78%, rgba(6, 2, 2, 0.88) 100%);
+  background: radial-gradient(ellipse 52% 76% at 50% 50%, rgba(206, 92, 32, 0.18) 0%, rgba(140, 56, 20, 0.36) 44%, rgba(30, 12, 6, 0.56) 72%, rgba(8, 3, 2, 0.70) 100%);
   backdrop-filter: blur(7px) brightness(0.46);
   -webkit-backdrop-filter: blur(7px) brightness(0.46);
 }
