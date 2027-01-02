@@ -1039,7 +1039,7 @@
 
     el.querySelector("#btn-next-q").addEventListener("click", () => { state.quoteIdx = (state.quoteIdx + 1) % QUOTES.length; saveState(); renderToday(); });
     el.querySelector("#btn-go-wk")?.addEventListener("click", () => { state.selectedWeek = activeWeek.num; switchTab("weekly"); });
-    el.querySelector("#btn-open-wpme-table")?.addEventListener("click", () => { chaptersSubMode = "wpme"; switchTab("chapters"); });
+    el.querySelector("#btn-open-wpme-table")?.addEventListener("click", () => { chaptersSubMode = "wpme"; renderedTabs.delete("chapters"); switchTab("chapters"); });
     el.querySelector("#wpme-pg-minus")?.addEventListener("click", () => adjustWpmeTodayPages(-1));
     el.querySelector("#wpme-pg-plus")?.addEventListener("click", () => adjustWpmeTodayPages(1));
     el.querySelector("#wpme-pg-plus5")?.addEventListener("click", () => adjustWpmeTodayPages(5));
@@ -1256,7 +1256,7 @@
     el.querySelector("#rc-pace-u")?.addEventListener("click", () => updateDailyPace((state.settings.dailyHours || 2.5) + 0.5));
     el.querySelector("#rc-pace-reset")?.addEventListener("click", () => updateDailyPace(CFG.defaultSettings.dailyHours));
 
-    el.querySelector("#dash-open-wpme")?.addEventListener("click", () => { chaptersSubMode = "wpme"; switchTab("chapters"); });
+    el.querySelector("#dash-open-wpme")?.addEventListener("click", () => { chaptersSubMode = "wpme"; renderedTabs.delete("chapters"); switchTab("chapters"); });
     el.querySelectorAll("[data-jvol]").forEach(t => t.addEventListener("click", () => { switchTab("journey"); setTimeout(() => document.getElementById(`journey-${t.dataset.jvol}`)?.scrollIntoView({ behavior: "smooth" }), 60); }));
     el.querySelector("#d-exp-json").addEventListener("click", exportJSON);
     el.querySelector("#d-imp-json").addEventListener("click", () => document.getElementById("json-file-input").click());
@@ -1909,7 +1909,7 @@
   }
   function registerCinemaSW() {
     if (!location.protocol.startsWith("http") || !("serviceWorker" in navigator)) return;
-    const swUrl = new URL("sw.js?v=why41", document.baseURI);
+    const swUrl = new URL("sw.js?v=why42", document.baseURI);
     const swScope = new URL("./", document.baseURI).pathname;
     navigator.serviceWorker.register(swUrl.href, { scope: swScope }).catch(() => {});
     try { navigator.storage?.persist?.().catch(() => {}); } catch {}
