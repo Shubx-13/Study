@@ -1581,7 +1581,7 @@
   }
   function registerCinemaSW() {
     if (!location.protocol.startsWith("http") || !("serviceWorker" in navigator)) return;
-    const swUrl = new URL("sw.js?v=why39", document.baseURI);
+    const swUrl = new URL("sw.js?v=why40", document.baseURI);
     const swScope = new URL("./", document.baseURI).pathname;
     navigator.serviceWorker.register(swUrl.href, { scope: swScope }).catch(() => {});
     try { navigator.storage?.persist?.().catch(() => {}); } catch {}
@@ -1930,8 +1930,8 @@
       .catch(() => { whyBlobInflight.delete(src); onDone?.(null); return null; });
     whyBlobInflight.set(src, p);
   }
-  /* ---- Live Wallpaper 1s Velocity Speed-Ramp: fast burst (0–0.78s beat) -> slow-mo drop right on No Cap lyrics (~0.85–1.25s) -> 1.5x glide! ---- */
-  const WP_BURST_SPEED = 7.2;
+  /* ---- Live Wallpaper 1s Velocity Speed-Ramp: smooth 5.6x fast burst (<=6x HW decode ceiling!) -> 0.85x slow-mo on lyrics (~0.85-1.25s) -> 1.5x glide! ---- */
+  const WP_BURST_SPEED = 5.6;
   const WP_DIP_SPEED = 0.85;
   const WP_CRUISE_SPEED = 1.5;
 
@@ -1998,7 +1998,7 @@
         return;
       }
 
-      wp.playbackRate = Math.max(0.5, Math.min(8.0, sp));
+      wp.playbackRate = Math.max(0.5, Math.min(6.0, sp));
       wp.style.transform = scaleBoost > 0.0005 ? `translate3d(0,0,0) scale(${(1 + scaleBoost).toFixed(4)})` : "";
       wpRampRaf = requestAnimationFrame(step);
     };
@@ -2101,8 +2101,8 @@
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const wp = document.getElementById("live-wallpaper-video");
-      // Sync FX energy directly to the 7.2x 1s burst -> 0.85x slow-mo lyric drop -> 1.5x live wallpaper velocity ramp!
-      const speedMul = Math.max(0.55, Math.min(7.5, (wp && wp.playbackRate) ? wp.playbackRate : 1.5)) / 1.5;
+      // Sync FX energy directly to the 5.6x 1s burst -> 0.85x slow-mo lyric drop -> 1.5x live wallpaper velocity ramp!
+      const speedMul = Math.max(0.55, Math.min(6.0, (wp && wp.playbackRate) ? wp.playbackRate : 1.5)) / 1.5;
       tGlobal += dt * speedMul;
       const gustWave = 0.72 + 0.55 * (0.5 + 0.5 * Math.sin(tGlobal * 0.65));
       const effDt = dt * speedMul * gustWave;
