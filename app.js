@@ -26,6 +26,11 @@
   const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
   const dateKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const fmtShort = d => (typeof d === "string" ? parseISO(d) : d).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  const fmtForecastDate = d => {
+    const dt = typeof d === "string" ? parseISO(d) : d;
+    const baseY = parseISO(CFG.startDate).getFullYear();
+    return dt.toLocaleDateString("en-IN", dt.getFullYear() !== baseY ? { day: "numeric", month: "short", year: "numeric" } : { day: "numeric", month: "short" });
+  };
   const fmtDayShort = d => (typeof d === "string" ? parseISO(d) : d).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
   const fmtFull = d => (typeof d === "string" ? parseISO(d) : d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
   const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -85,9 +90,10 @@
     for (let i = 0; i < ch.videosTotal; i++) p.vidDone[i] = i < clamped;
   };
 
-  /* -------------------- Canonical Schedule Builder (Whole Stage Days + AB Split <= 1 Apr!) -------------------- */
+  /* -------------------- Canonical Schedule Builder (Honest Daily Cap — ZERO Multi-Day Cramming!) -------------------- */
   function buildStageQueue(order, settings, progressMap) {
     const vidMin = settings.videoMinBase / settings.videoSpeed;
+    const dailyCap = Math.max(0.25, Number(settings.dailyHours) || 2.5);
     const queue = [];
     for (const chId of order) {
       const ch = CHAPTER_MAP.get(chId);
@@ -95,34 +101,37 @@
       const vol = VOLUMES.find(v => v.id === ch.volumeId);
       const bp = progressMap[chId] || {};
 
-      // Stage 1: AB Videos — indivisible whole chapter on ONE day ("all the videos in one day only")
+      // Stage 1: AB Videos — stays whole on ONE day if <= dailyCap; splits across real days if > dailyCap!
       const initV = ch.subTopics ? 0 : (ch.initialVideosDone || 0);
       if (ch.videosTotal - initV > 0) {
+        const totalV = ch.videosTotal - initV;
+        const hUnit = vidMin / 60;
         const labels = ch.subTopics
           ? ch.subTopics.flatMap(sub => Array.from({ length: sub.videos }, (_, i) => `${sub.name} #${i + 1}`))
           : Array.from({ length: ch.videosTotal }, (_, i) => `#${i + 1}`);
         queue.push({
           chapterId: ch.id, masterName: ch.masterName, volumeCode: vol.code,
-          stage: "vid", stageLabel: "AB Videos", atomic: true,
-          startOffset: initV, total: ch.videosTotal - initV, labels,
-          hrsPerUnit: vidMin / 60, subName: ch.abVideoName || ch.masterName
+          stage: "vid", stageLabel: "AB Videos", atomic: (totalV * hUnit) <= dailyCap + 0.08,
+          startOffset: initV, total: totalV, labels,
+          hrsPerUnit: hUnit, subName: ch.abVideoName || ch.masterName
         });
       }
 
-      // Stage 2: Notes Revision — indivisible whole chapter block
+      // Stage 2: Notes Revision — whole on ONE day if <= dailyCap; splits by exact page budget if > dailyCap (e.g. 92 pg or 20,000 pg)!
       const notesActual = Number(bp.notesActual ?? ch.notesActual) || 0;
       const notesEst = settings.includeEstNotes ? (Number(bp.notesEst ?? ch.notesEst) || 0) : 0;
       const totalPg = notesActual + notesEst;
       if (ch.kind === "qa" && !ch.isSharedAssessment && totalPg > 0) {
+        const hUnit = settings.notesMinPerPage / 60;
         queue.push({
           chapterId: ch.id, masterName: ch.masterName, volumeCode: vol.code,
-          stage: "note", stageLabel: "Notes", atomic: true,
-          startOffset: 0, total: 1,
-          hrsPerUnit: (totalPg * settings.notesMinPerPage) / 60
+          stage: "note", stageLabel: "Notes", isNotes: true,
+          atomic: (totalPg * hUnit) <= dailyCap + 0.08,
+          startOffset: 0, total: totalPg, hrsPerUnit: hUnit
         });
       }
 
-      // Stage 3: AB Topic Test — can split smoothly across 2–3 days (L4 is tough!)
+      // Stage 3: AB Topic Test — splits smoothly across days up to real daily capacity
       if (ch.abLevels > 0) {
         const labels = ch.subTopics
           ? ch.subTopics.flatMap(sub => Array.from({ length: sub.abLevels }, (_, i) => `${sub.name} L${i + 1}`))
@@ -136,28 +145,31 @@
         });
       }
 
-      // Stage 4: Entrance UG Test — indivisible whole chapter (ALL L1–L5/6 levels on one day!)
+      // Stage 4: Entrance UG Test — whole if <= dailyCap; splits cleanly across real days when > dailyCap (no fake 1-day cramming!)
       if (ch.eugLevelNames.length > 0) {
-        const labels = Array.from({ length: ch.eugLevelNames.length }, (_, i) => `L${i + 1}`);
+        const totalE = ch.eugLevelNames.length;
+        const hUnit = settings.eugMinPerLevel / 60;
+        const labels = Array.from({ length: totalE }, (_, i) => `L${i + 1}`);
         queue.push({
           chapterId: ch.id, masterName: ch.masterName, volumeCode: vol.code,
-          stage: "eug", stageLabel: "EUG Test", atomic: true,
-          startOffset: 0, total: ch.eugLevelNames.length, labels,
-          hrsPerUnit: settings.eugMinPerLevel / 60,
-          subName: ch.eugTestName || ch.masterName
+          stage: "eug", stageLabel: "EUG Test", atomic: (totalE * hUnit) <= dailyCap + 0.08,
+          startOffset: 0, total: totalE, labels,
+          hrsPerUnit: hUnit,
+          subName: ch.eugTestName || ch.eugLessonName || ch.masterName
         });
       }
     }
     return queue;
   }
 
-  function packStageQueue(queue, capPerDay = 2.5, startStr = CFG.startDate) {
+  function packStageQueue(queue, capPerDay = 2.5, startStr = CFG.startDate, maxDays = 420) {
     const start = parseISO(startStr);
-    const comboMax = capPerDay + 0.50; // Soft pairing ceiling so whole Vid/Notes/EUG finish before 1 April!
+    const budget = Math.max(0.25, Number(capPerDay) || 2.5);
+    const comboMax = budget + 0.08; // Real daily capacity (~5m rounding slack ONLY — ZERO +30m/day hidden overtime!)
     const days = [];
     let qIdx = 0, cursor = 0, dayNum = 1;
 
-    while (qIdx < queue.length && dayNum <= 220) {
+    while (qIdx < queue.length && dayNum <= maxDays) {
       const dt = addDays(start, dayNum - 1);
       const dk = dateKey(dt);
       const weekNum = Math.floor((dayNum - 1) / 7) + 1;
@@ -168,57 +180,87 @@
         const q = queue[qIdx];
         const stageHrs = q.total * q.hrsPerUnit;
 
-        if (q.atomic) {
-          // Whole AB Videos, whole Notes, or whole EUG test NEVER splits across days!
+        if (q.atomic && stageHrs <= comboMax) {
           if (tasks.length === 0 || (used + stageHrs <= comboMax)) {
-            const indices = Array.from({ length: q.total }, (_, k) => q.startOffset + k);
-            const labels = q.labels ? indices.map(i => q.labels[i]) : [];
-            const id = `${q.chapterId}:${q.stage}:d${dayNum}:${indices[0]}-${indices[indices.length - 1]}`;
-            tasks.push({
-              id, dateKey: dk, dayNum, weekNum,
-              chapterId: q.chapterId, masterName: q.masterName, volumeCode: q.volumeCode,
-              stage: q.stage, stageLabel: q.stageLabel,
-              indices, labels, units: q.total, hrsPerUnit: q.hrsPerUnit,
-              subName: q.subName || q.masterName
-            });
+            if (q.isNotes) {
+              tasks.push({
+                id: `${q.chapterId}:note:d${dayNum}:0-${q.total - 1}`,
+                dateKey: dk, dayNum, weekNum,
+                chapterId: q.chapterId, masterName: q.masterName, volumeCode: q.volumeCode,
+                stage: "note", stageLabel: "Notes",
+                indices: [], labels: [], units: q.total, totalPages: q.total,
+                startPage: 1, endPage: q.total, hrsPerUnit: q.hrsPerUnit
+              });
+            } else {
+              const indices = Array.from({ length: q.total }, (_, k) => q.startOffset + k);
+              const labels = q.labels ? indices.map(i => q.labels[i]) : [];
+              const id = `${q.chapterId}:${q.stage}:d${dayNum}:${indices[0]}-${indices[indices.length - 1]}`;
+              tasks.push({
+                id, dateKey: dk, dayNum, weekNum,
+                chapterId: q.chapterId, masterName: q.masterName, volumeCode: q.volumeCode,
+                stage: q.stage, stageLabel: q.stageLabel,
+                indices, labels, units: q.total, hrsPerUnit: q.hrsPerUnit,
+                subName: q.subName || q.masterName
+              });
+            }
             used += stageHrs; qIdx++; cursor = 0;
-            if (used >= capPerDay - 0.05) break;
+            if (used >= budget - 0.05) break;
           } else {
             break;
           }
         } else {
-          // AB Topic Tests CAN split across 2–3 days cleanly (e.g. L1-L2 + hard L3-L4)
+          // Multi-day realistic split respecting dailyHours budget
           const left = q.total - cursor;
           const free = Math.max(0, comboMax - used);
           let maxFit = Math.floor((free + 0.05) / q.hrsPerUnit);
           if (tasks.length === 0 && maxFit < 1) maxFit = 1;
           if (maxFit <= 0) break;
           const take = Math.min(left, maxFit);
-          const indices = Array.from({ length: take }, (_, k) => q.startOffset + cursor + k);
-          const labels = q.labels ? indices.map(i => q.labels[i]) : [];
-          const id = `${q.chapterId}:${q.stage}:d${dayNum}:${indices[0]}-${indices[indices.length - 1]}`;
-          tasks.push({
-            id, dateKey: dk, dayNum, weekNum,
-            chapterId: q.chapterId, masterName: q.masterName, volumeCode: q.volumeCode,
-            stage: q.stage, stageLabel: q.stageLabel,
-            indices, labels, units: take, hrsPerUnit: q.hrsPerUnit,
-            subName: q.subName || q.masterName
-          });
+          if (q.isNotes) {
+            const startPage = cursor + 1, endPage = cursor + take;
+            tasks.push({
+              id: `${q.chapterId}:note:d${dayNum}:${cursor}-${endPage - 1}`,
+              dateKey: dk, dayNum, weekNum,
+              chapterId: q.chapterId, masterName: q.masterName, volumeCode: q.volumeCode,
+              stage: "note", stageLabel: "Notes",
+              indices: [], labels: [], units: take, totalPages: q.total,
+              startPage, endPage, hrsPerUnit: q.hrsPerUnit
+            });
+          } else {
+            const indices = Array.from({ length: take }, (_, k) => q.startOffset + cursor + k);
+            const labels = q.labels ? indices.map(i => q.labels[i]) : [];
+            const id = `${q.chapterId}:${q.stage}:d${dayNum}:${indices[0]}-${indices[indices.length - 1]}`;
+            tasks.push({
+              id, dateKey: dk, dayNum, weekNum,
+              chapterId: q.chapterId, masterName: q.masterName, volumeCode: q.volumeCode,
+              stage: q.stage, stageLabel: q.stageLabel,
+              indices, labels, units: take, hrsPerUnit: q.hrsPerUnit,
+              subName: q.subName || q.masterName
+            });
+          }
           used += take * q.hrsPerUnit;
           cursor += take;
           if (cursor >= q.total) { qIdx++; cursor = 0; }
-          if (used >= capPerDay - 0.05) break;
+          if (used >= budget - 0.05) break;
         }
       }
       days.push({ dayNum, dateKey: dk, weekNum, usedHrs: used, tasks });
       dayNum++;
     }
+    let overflowHrs = 0;
+    if (qIdx < queue.length) {
+      overflowHrs += (queue[qIdx].total - cursor) * queue[qIdx].hrsPerUnit;
+      for (let i = qIdx + 1; i < queue.length; i++) overflowHrs += queue[i].total * queue[i].hrsPerUnit;
+    }
+    days.overflowHrs = overflowHrs;
+    days.overflowDays = overflowHrs > 0 ? Math.ceil(overflowHrs / budget) : 0;
     return days;
   }
 
   function buildMasterSchedule(order, settings, progressMap) {
     const queue = buildStageQueue(order, settings, progressMap);
-    return packStageQueue(queue, settings.dailyHours, CFG.startDate);
+    const effDaily = ((Number(settings.dailyHours) || 2.5) * (Number(settings.daysPerWeek) || 7)) / 7;
+    return packStageQueue(queue, effDaily, CFG.startDate, 420);
   }
 
   /* -------------------- State Factory & Migration (v4 → v5 Lossless!) -------------------- */
@@ -358,16 +400,20 @@
     }
 
     if (task.stage === "note") {
-      const pg = (Number(p.notesActual) || 0) + (state.settings.includeEstNotes ? (Number(p.notesEst) || 0) : 0);
+      const pgTotal = (Number(p.notesActual) || 0) + (state.settings.includeEstNotes ? (Number(p.notesEst) || 0) : 0);
+      const isSlice = Boolean(task.totalPages && task.totalPages > task.units);
+      const pg = isSlice ? task.units : pgTotal;
       const tHrs = (pg * state.settings.notesMinPerPage) / 60;
       const done = Boolean(p.notesDone);
       return {
         state: done ? "done" : "todo",
         done: done ? 1 : 0, total: 1, rem: done ? 0 : 1,
         pg, totalHrs: tHrs, remHrs: done ? 0 : tHrs,
-        pgTag: p.notesEst > 0 && state.settings.includeEstNotes
-          ? (p.notesActual > 0 ? `${p.notesActual} actual + ${p.notesEst} est.` : `~${p.notesEst} est.`)
-          : `${p.notesActual} actual`,
+        pgTag: isSlice
+          ? `pp. ${task.startPage}–${task.endPage} of ${task.totalPages}`
+          : (p.notesEst > 0 && state.settings.includeEstNotes
+              ? (p.notesActual > 0 ? `${p.notesActual} actual + ${p.notesEst} est.` : `~${p.notesEst} est.`)
+              : `${p.notesActual} actual`),
         chips: []
       };
     }
@@ -521,31 +567,19 @@
     return { hVid, hNote, hAb, hEug, total: hVid + hNote + hAb + hEug };
   }
 
-  function computeFinishDate(abAvgAttempts = state.settings.abAvgAttempts) {
+  function computeFinishProjection(abAvgAttempts = state.settings.abAvgAttempts, dailyHrsOverride = null) {
     const start = parseISO(CFG.startDate), today = dateOnly(new Date());
-    const baseKey = dateKey(today > start ? today : start);
-    const simSettings = { ...state.settings, abAvgAttempts };
-    const vidMin = simSettings.videoMinBase / simSettings.videoSpeed;
-    const remQueue = [];
-    for (const ch of getOrderedChapters()) {
-      const st = getChapterStats(ch);
-      const vol = VOLUMES.find(v => v.id === ch.volumeId);
-      if (st.vidApp && st.videosRem > 0) {
-        remQueue.push({ chapterId: ch.id, masterName: ch.masterName, volumeCode: vol.code, stage: "vid", stageLabel: "AB Videos", atomic: true, startOffset: 0, total: st.videosRem, hrsPerUnit: vidMin / 60 });
-      }
-      if (st.noteApp && !st.notesDone) {
-        remQueue.push({ chapterId: ch.id, masterName: ch.masterName, volumeCode: vol.code, stage: "note", stageLabel: "Notes", atomic: true, startOffset: 0, total: 1, hrsPerUnit: (st.notesTotal * simSettings.notesMinPerPage) / 60 });
-      }
-      if (st.abApp && st.abRem > 0) {
-        remQueue.push({ chapterId: ch.id, masterName: ch.masterName, volumeCode: vol.code, stage: "ab", stageLabel: "AB Test", atomic: false, startOffset: 0, total: st.abRem, hrsPerUnit: (simSettings.abMinPerAttempt * abAvgAttempts) / 60 });
-      }
-      if (st.eugApp && st.eugRem > 0) {
-        remQueue.push({ chapterId: ch.id, masterName: ch.masterName, volumeCode: vol.code, stage: "eug", stageLabel: "EUG Test", atomic: true, startOffset: 0, total: st.eugRem, hrsPerUnit: simSettings.eugMinPerLevel / 60 });
-      }
-    }
-    const simDays = packStageQueue(remQueue, simSettings.dailyHours, baseKey);
-    if (!simDays.length) return parseISO(baseKey);
-    return parseISO(simDays[simDays.length - 1].dateKey);
+    const baseDate = today > start ? today : start;
+    const baseKey = dateKey(baseDate);
+    const simDaily = Math.max(0.25, Number(dailyHrsOverride ?? state.settings.dailyHours) || 2.5);
+    const effDaily = simDaily * ((Number(state.settings.daysPerWeek) || 7) / 7);
+    const rem = calcRemainingHours({ abAvgAttempts });
+    const daysNeeded = rem.total <= 0.001 ? 0 : Math.max(1, Math.ceil((rem.total - 1e-6) / effDaily));
+    const finishDate = daysNeeded === 0 ? baseDate : addDays(baseDate, daysNeeded - 1);
+    return { baseKey, baseDate, effDaily, totalHrs: rem.total, daysNeeded, finishDate };
+  }
+  function computeFinishDate(abAvgAttempts = state.settings.abAvgAttempts, dailyHrsOverride = null) {
+    return computeFinishProjection(abAvgAttempts, dailyHrsOverride).finishDate;
   }
 
   function getWeeksFromSchedule() {
@@ -846,13 +880,67 @@
     ].map(b => `<div class="breakdown-row"><div class="top"><span>${b.label}</span><span class="tabular">${hrs(b.h)} (${Math.round(b.h / Math.max(0.1, rem.total) * 100)}%)</span></div>
       <div class="prog-bar" style="height:8px;"><div class="prog-fill" style="width:${(b.h / maxB * 100).toFixed(1)}%;background:${b.col}"></div></div></div>`).join("");
 
+    const dailyPace = Math.max(0.25, Number(state.settings.dailyHours) || 2.5);
+    const effDaily = dailyPace * ((Number(state.settings.daysPerWeek) || 7) / 7);
+    const todayD = dateOnly(new Date());
+    const realToday = dateKey(todayD);
+    const simStart = parseISO(CFG.startDate);
+    const baseDate = todayD > simStart ? todayD : simStart;
+    const daysToApr1 = Math.max(1, Math.round((parseISO(CFG.targetDate) - baseDate) / 86400000) + 1);
+    const daysToExam = Math.max(1, Math.round((parseISO(CFG.examDate) - baseDate) / 86400000));
+    const capBeforeApr1 = daysToApr1 * effDaily;
+    const capBeforeExam = daysToExam * effDaily;
+    const expProj = computeFinishProjection(state.settings.abAvgAttempts);
+    const reqApr1 = rem.total / daysToApr1;
+    const reqExam = rem.total / daysToExam;
+    const deltaDaysApr1 = expProj.daysNeeded - daysToApr1;
+    const deltaDaysExam = expProj.daysNeeded - daysToExam;
+    const backlogTasks = realToday < CFG.startDate ? [] : state.masterSchedule
+      .filter(d => d.dateKey < realToday)
+      .flatMap(d => d.tasks.filter(t => getTaskStatus(t).state !== "done"));
+    const backlogHrs = backlogTasks.reduce((a, t) => a + getTaskStatus(t).remHrs, 0);
+
+    let rcCls = "is-good", rcBadgeCls = "good", rcVerdict = `ON TRACK · ${Math.abs(deltaDaysApr1)}d buffer before 1 Apr`;
+    if (expProj.daysNeeded === 0) {
+      rcCls = "is-good"; rcBadgeCls = "good"; rcVerdict = "ALL TASKS COMPLETE";
+    } else if (deltaDaysExam > 0) {
+      rcCls = "is-danger"; rcBadgeCls = "danger";
+      rcVerdict = `MISSES EXAM (+${deltaDaysExam}d past 24 Apr · +${deltaDaysApr1}d past 1 Apr)`;
+    } else if (deltaDaysApr1 > 0) {
+      rcCls = "is-warn"; rcBadgeCls = "warn";
+      rcVerdict = `BEHIND 1 APR TARGET (+${deltaDaysApr1}d · +${hrs(rem.total - capBeforeApr1)})`;
+    }
+    const showResetPace = Math.abs(dailyPace - CFG.defaultSettings.dailyHours) > 0.01;
+    const realityCard = `
+      <div class="reality-card glass ${rcCls}" id="dash-reality-check">
+        <div class="rc-top">
+          <div class="rc-title-wrap">
+            <h3>Reality Check</h3>
+            <span class="rc-verdict ${rcBadgeCls} tabular" id="rc-verdict">${rcVerdict}</span>
+          </div>
+          <div class="rc-pace-ctrl tabular">
+            <span style="color:var(--text-tertiary);">Pace</span>
+            <button type="button" id="rc-pace-d" title="Decrease daily study hours">−</button>
+            <strong id="rc-pace-val">${dailyPace.toFixed(1)}h/d</strong>
+            <button type="button" id="rc-pace-u" title="Increase daily study hours">+</button>
+            ${showResetPace ? `<button type="button" class="rc-reset" id="rc-pace-reset">Reset 2.5h</button>` : ""}
+          </div>
+        </div>
+        <div class="rc-grid tabular">
+          <div class="rc-cell"><span>True Finish @ ${dailyPace.toFixed(1)}h/d</span><strong id="rc-true-date">${fmtForecastDate(expProj.finishDate)}</strong><small>${expProj.daysNeeded}d needed from ${fmtShort(baseDate)}</small></div>
+          <div class="rc-cell"><span>Need for 1 Apr (${daysToApr1}d left)</span><strong id="rc-req-apr1">${reqApr1.toFixed(2)} h/day</strong><small>Cap at ${dailyPace.toFixed(1)}h/d: ${hrs(capBeforeApr1)}</small></div>
+          <div class="rc-cell"><span>Need for Exam (${daysToExam}d left)</span><strong id="rc-req-exam">${reqExam.toFixed(2)} h/day</strong><small>${deltaDaysExam > 0 ? `+${hrs(rem.total - capBeforeExam)} over exam budget` : `${hrs(capBeforeExam - rem.total)} exam margin`}</small></div>
+          <div class="rc-cell"><span>Backlog (&lt; Today)</span><strong id="rc-backlog-hrs">${backlogTasks.length ? hrs(backlogHrs) : "0.0h"}</strong><small>${backlogTasks.length ? `${backlogTasks.length} overdue tasks` : "Up to date"}</small></div>
+        </div>
+      </div>`;
+
     const forecasts = [
       { label: "Fast Pace", att: 1.0, col: "#34d399" },
       { label: "Expected Finish", att: 1.5, col: "#fbbf24" },
       { label: "Safe Buffer", att: 2.0, col: "#fb7185" }
     ].map(sc => {
-      const r = calcRemainingHours({ abAvgAttempts: sc.att });
-      return `<div class="forecast-card glass"><div class="fc-label" style="color:${sc.col}">${sc.label}</div><div class="fc-date tabular">${fmtShort(computeFinishDate(sc.att))}</div><div class="fc-sub tabular">${hrs(r.total)} left · whole stages</div></div>`;
+      const p = computeFinishProjection(sc.att);
+      return `<div class="forecast-card glass"><div class="fc-label" style="color:${sc.col}">${sc.label}</div><div class="fc-date tabular">${fmtForecastDate(p.finishDate)}</div><div class="fc-sub tabular">${hrs(p.totalHrs)} left · ${p.daysNeeded}d @ ${effDaily.toFixed(1)}h/d</div></div>`;
     }).join("");
 
     const vols = VOLUMES.map(v => {
@@ -867,7 +955,7 @@
     }).join("");
 
     el.innerHTML = `
-      <div class="section-header glass"><div><h2>Dashboard</h2><p>2.5h/day · 1.5× videos · ${g.chDone}/${g.chTotal} chapters completed</p></div><span class="chip chip-done tabular">${hrs(rem.total)} left</span></div>
+      <div class="section-header glass"><div><h2>Dashboard</h2><p>${dailyPace.toFixed(1)}h/day · ${state.settings.videoSpeed}× videos · ${g.chDone}/${g.chTotal} chapters completed</p></div><span class="chip chip-done tabular">${hrs(rem.total)} left</span></div>
       <div class="dash-grid-top">
         <div class="rings-card glass"><div class="rings-header"><h3>Mastery Rings</h3><span class="rings-total tabular">${pct(g.totalPct)}</span></div>
           <div class="rings-body"><div class="rings-svg-wrap"><svg viewBox="0 0 168 168">${svgRings}</svg><div class="rings-center"><div class="big tabular">${pct(g.totalPct)}</div><div class="cap">Done</div></div></div>
@@ -875,8 +963,9 @@
         </div>
         <div class="panel-card glass"><h3>Workload Breakdown</h3>${bars}</div>
       </div>
-      <div class="vol-tiles">${vols}</div>
+      ${realityCard}
       <div class="forecasts-row">${forecasts}</div>
+      <div class="vol-tiles">${vols}</div>
       <div class="two-col">
         <div class="panel-card glass">
           <h3>Background Transparency</h3>
@@ -936,6 +1025,15 @@
       applyGlassVars(); syncModeBtns(); saveState();
       showToast(`Saved My Fav (${Math.round(state.settings.favAlpha * 100)}% · ${state.settings.favBlur}px)`);
     });
+    const updateDailyPace = nextHrs => {
+      state.settings.dailyHours = Math.max(0.5, Math.min(16, Math.round(nextHrs * 10) / 10));
+      state.masterSchedule = buildMasterSchedule(state.order, state.settings, state.progress);
+      saveState(); renderAllViews();
+    };
+    el.querySelector("#rc-pace-d")?.addEventListener("click", () => updateDailyPace((state.settings.dailyHours || 2.5) - 0.5));
+    el.querySelector("#rc-pace-u")?.addEventListener("click", () => updateDailyPace((state.settings.dailyHours || 2.5) + 0.5));
+    el.querySelector("#rc-pace-reset")?.addEventListener("click", () => updateDailyPace(CFG.defaultSettings.dailyHours));
+
     el.querySelectorAll("[data-jvol]").forEach(t => t.addEventListener("click", () => { switchTab("journey"); setTimeout(() => document.getElementById(`journey-${t.dataset.jvol}`)?.scrollIntoView({ behavior: "smooth" }), 60); }));
     el.querySelector("#d-exp-json").addEventListener("click", exportJSON);
     el.querySelector("#d-imp-json").addEventListener("click", () => document.getElementById("json-file-input").click());
@@ -1111,8 +1209,8 @@
         <button class="btn ${p.notesDone ? "btn-emerald" : "btn-primary"} btn-lg" id="cw-note-btn">${p.notesDone ? "✓ Notes Revised" : "Mark Notes Revised"}</button></div>
         <div class="cw-notes-box">
           <div class="chip" style="padding:10px 16px;font-size:13px;">Total: <strong class="tabular">${st.notesTotal} pg</strong></div>
-          <div class="num-input-box"><label>Actual Pages</label><input type="number" id="cw-na" min="0" max="500" value="${p.notesActual}" class="tabular"/></div>
-          <div class="num-input-box"><label>Estimated Pages</label><input type="number" id="cw-ne" min="0" max="200" value="${p.notesEst}" class="tabular"/></div>
+          <div class="num-input-box"><label>Actual Pages</label><input type="number" id="cw-na" min="0" value="${p.notesActual}" class="tabular"/></div>
+          <div class="num-input-box"><label>Estimated Pages</label><input type="number" id="cw-ne" min="0" value="${p.notesEst}" class="tabular"/></div>
         </div>` : `<div class="cw-stage-head"><div><h3>Notes</h3><p>${esc(ch.notesLabel || "No separate notes needed for this item.")}</p></div></div>`;
     } else if (detailStage === "ab") {
       if (!st.abApp) stageHtml = `<div class="cw-stage-head"><div><h3>AfterBoards Topic Test</h3><p>No standalone AfterBoards test for this chapter.</p></div></div>`;
@@ -1186,12 +1284,21 @@
     el.querySelectorAll("[data-sv-i]").forEach(i => i.addEventListener("change", () => { setSubVidDoneCount(ch, p, i.dataset.svI, Number(i.value) || 0); refresh(true); }));
 
     el.querySelector("#cw-note-btn")?.addEventListener("click", () => { p.notesDone = !p.notesDone; refresh(p.notesDone); });
-    el.querySelector("#cw-na")?.addEventListener("change", e => {
+    const naEl = el.querySelector("#cw-na"), neEl = el.querySelector("#cw-ne");
+    naEl?.addEventListener("input", e => {
+      p.notesActual = Math.max(0, Number(e.target.value) || 0);
+      saveState(); renderedTabs.clear();
+    });
+    naEl?.addEventListener("change", e => {
       p.notesActual = Math.max(0, Number(e.target.value) || 0);
       state.masterSchedule = buildMasterSchedule(state.order, state.settings, state.progress);
       refresh(false);
     });
-    el.querySelector("#cw-ne")?.addEventListener("change", e => {
+    neEl?.addEventListener("input", e => {
+      p.notesEst = Math.max(0, Number(e.target.value) || 0);
+      saveState(); renderedTabs.clear();
+    });
+    neEl?.addEventListener("change", e => {
       p.notesEst = Math.max(0, Number(e.target.value) || 0);
       state.masterSchedule = buildMasterSchedule(state.order, state.settings, state.progress);
       refresh(false);
@@ -1336,6 +1443,10 @@
     if (!weeks.some(w => w.num === state.selectedWeek)) state.selectedWeek = weeks[0]?.num || 1;
     const activeWk = weeks.find(w => w.num === state.selectedWeek) || weeks[0];
 
+    const overflowBanner = state.masterSchedule.overflowDays > 0
+      ? `<div class="section-header glass" style="border-color:rgba(251,113,133,0.55);margin-bottom:14px;"><div><h2 style="font-size:16px;color:#fecdd3;">Schedule Exceeds ${weeks.length} Weeks</h2><p>+${state.masterSchedule.overflowDays} more days (${hrs(state.masterSchedule.overflowHrs)}) continue past Week ${weeks.length} up to <strong>${fmtForecastDate(computeFinishDate())}</strong> at ${state.settings.dailyHours}h/day.</p></div></div>`
+      : "";
+
     root.innerHTML = `
       <div class="section-header glass">
         <div>
@@ -1347,6 +1458,7 @@
           <button class="btn btn-primary btn-sm" id="btn-prAll">🖨 Print All ${weeks.length} Weeks</button>
         </div>
       </div>
+      ${overflowBanner}
       <div class="week-pills">
         ${weeks.map(wk => {
           const ws = wk.allTasks.map(getTaskStatus);
@@ -1469,7 +1581,7 @@
   }
   function registerCinemaSW() {
     if (!location.protocol.startsWith("http") || !("serviceWorker" in navigator)) return;
-    const swUrl = new URL("sw.js?v=why38", document.baseURI);
+    const swUrl = new URL("sw.js?v=why39", document.baseURI);
     const swScope = new URL("./", document.baseURI).pathname;
     navigator.serviceWorker.register(swUrl.href, { scope: swScope }).catch(() => {});
     try { navigator.storage?.persist?.().catch(() => {}); } catch {}
@@ -1818,13 +1930,12 @@
       .catch(() => { whyBlobInflight.delete(src); onDone?.(null); return null; });
     whyBlobInflight.set(src, p);
   }
-  /* ---- Live Wallpaper Motion Ramp: starts unmistakable 3.6x burst -> smoothly eases down to 1.5x cruising speed! ---- */
-  const WP_BURST_SPEED = 3.6;
+  /* ---- Live Wallpaper 1s Velocity Speed-Ramp: fast burst (0–0.78s beat) -> slow-mo drop right on No Cap lyrics (~0.85–1.25s) -> 1.5x glide! ---- */
+  const WP_BURST_SPEED = 7.2;
+  const WP_DIP_SPEED = 0.85;
   const WP_CRUISE_SPEED = 1.5;
-  const WP_HOLD_MS = 2000;
-  const WP_DECEL_MS = 1800;
 
-  function runWallpaperCinemaRamp() {
+  function runWallpaperCinemaRamp({ syncAudio = false, audioEl = null } = {}) {
     const wp = document.getElementById("live-wallpaper-video");
     if (!wp) return;
     cancelAnimationFrame(wpRampRaf);
@@ -1833,25 +1944,67 @@
     wp.loop = true;
     wp.playsInline = true;
     wp.preload = "auto";
-    wp.playbackRate = WP_BURST_SPEED;
+    wp.style.transform = "";
+    if (syncAudio) {
+      try { wp.currentTime = 0; } catch {}
+    }
     if (wp.paused) wp.play?.().catch(() => {});
-    const t0 = performance.now();
+
+    const waitStart = performance.now();
+    let rampStartMs = 0;
+
     const step = now => {
-      const elapsed = now - t0;
-      if (elapsed <= WP_HOLD_MS) {
-        wp.playbackRate = WP_BURST_SPEED;
+      const hasAudibleAudio = Boolean(syncAudio && audioEl && !audioEl.paused && audioEl.volume > 0.05);
+      // If No Cap audio hasn't emitted its first frame yet (tiny fullscreen settle / pre-play buffer), hold poised until beat starts!
+      if (syncAudio && audioEl && !hasAudibleAudio && (now - waitStart) < 550) {
+        wp.playbackRate = 1.3;
         wpRampRaf = requestAnimationFrame(step);
         return;
       }
-      const p = Math.min(1, (elapsed - WP_HOLD_MS) / WP_DECEL_MS);
-      const easeOut = 1 - Math.pow(1 - p, 3);
-      wp.playbackRate = WP_BURST_SPEED - (WP_BURST_SPEED - WP_CRUISE_SPEED) * easeOut;
-      if (p < 1) wpRampRaf = requestAnimationFrame(step);
-      else { wp.playbackRate = WP_CRUISE_SPEED; wpRampRaf = 0; }
+      if (!rampStartMs) {
+        rampStartMs = now;
+        if (wp.paused) wp.play?.().catch(() => {});
+      }
+      const t = hasAudibleAudio ? audioEl.currentTime : ((now - rampStartMs) / 1000);
+      let sp = WP_CRUISE_SPEED;
+      let scaleBoost = 0;
+
+      if (t < 0.22) {
+        const u = Math.max(0, t / 0.22);
+        const ease = u * u;
+        sp = 2.0 + (WP_BURST_SPEED - 2.0) * ease;
+        scaleBoost = 0.036 * ease;
+      } else if (t < 0.78) {
+        sp = WP_BURST_SPEED;
+        scaleBoost = 0.036;
+      } else if (t < 1.18) {
+        // Rapid quartic decel straight into slow-motion right when "Main asli mein asli hoon No Cap" hits!
+        const u = (t - 0.78) / 0.40;
+        const eo = 1 - Math.pow(1 - u, 4);
+        sp = WP_BURST_SPEED - (WP_BURST_SPEED - WP_DIP_SPEED) * eo;
+        scaleBoost = 0.036 * (1 - eo);
+      } else if (t < 1.55) {
+        sp = WP_DIP_SPEED;
+        scaleBoost = 0;
+      } else if (t < 2.15) {
+        const u = (t - 1.55) / 0.60;
+        const eo = 1 - Math.pow(1 - u, 3);
+        sp = WP_DIP_SPEED + (WP_CRUISE_SPEED - WP_DIP_SPEED) * eo;
+        scaleBoost = 0;
+      } else {
+        wp.playbackRate = WP_CRUISE_SPEED;
+        wp.style.transform = "";
+        wpRampRaf = 0;
+        return;
+      }
+
+      wp.playbackRate = Math.max(0.5, Math.min(8.0, sp));
+      wp.style.transform = scaleBoost > 0.0005 ? `translate3d(0,0,0) scale(${(1 + scaleBoost).toFixed(4)})` : "";
+      wpRampRaf = requestAnimationFrame(step);
     };
     wpRampRaf = requestAnimationFrame(step);
   }
-  function ensureLiveWallpaperPlaying({ ramp = false } = {}) {
+  function ensureLiveWallpaperPlaying({ ramp = false, syncAudio = false, audioEl = null } = {}) {
     const wp = document.getElementById("live-wallpaper-video");
     if (!wp) return;
     wp.defaultMuted = true;
@@ -1859,8 +2012,8 @@
     wp.loop = true;
     wp.playsInline = true;
     wp.preload = "auto";
-    if (ramp) { runWallpaperCinemaRamp(); return; }
-    if (!wpRampRaf) wp.playbackRate = WP_CRUISE_SPEED;
+    if (ramp) { runWallpaperCinemaRamp({ syncAudio, audioEl }); return; }
+    if (!wpRampRaf) { wp.playbackRate = WP_CRUISE_SPEED; wp.style.transform = ""; }
     if (wp.paused) wp.play?.().catch(() => {});
   }
   /* ---- 120fps Cinematic Campus Wind, Drifting Clouds, Rolling Meadow Sun & Individual Floating Petals FX ---- */
@@ -1948,8 +2101,8 @@
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const wp = document.getElementById("live-wallpaper-video");
-      // Sync FX energy directly to the 3.6x -> 1.5x live wallpaper motion ramp!
-      const speedMul = Math.max(0.9, Math.min(3.6, (wp && wp.playbackRate) ? wp.playbackRate : 1.5)) / 1.5;
+      // Sync FX energy directly to the 7.2x 1s burst -> 0.85x slow-mo lyric drop -> 1.5x live wallpaper velocity ramp!
+      const speedMul = Math.max(0.55, Math.min(7.5, (wp && wp.playbackRate) ? wp.playbackRate : 1.5)) / 1.5;
       tGlobal += dt * speedMul;
       const gustWave = 0.72 + 0.55 * (0.5 + 0.5 * Math.sin(tGlobal * 0.65));
       const effDt = dt * speedMul * gustWave;
@@ -2527,6 +2680,7 @@
       const p = whyNoCap.play();
       if (p && typeof p.then === "function") {
         p.then(() => {
+          runWallpaperCinemaRamp({ syncAudio: true, audioEl: whyNoCap });
           if (whyBlobCache.has("assets/why/no-cap.mp3") || cinemaCacheState.status === "ready") prefetchAllWhyDuringIntro();
           clearTimeout(whyFallbackTimer);
           whyFallbackTimer = setTimeout(() => {
@@ -2544,6 +2698,7 @@
     } else {
       // Bless <audio> synchronously inside user gesture so the 320ms settle works on mobile/Safari too!
       whyNoCap.volume = 0;
+      runWallpaperCinemaRamp({ syncAudio: true, audioEl: whyNoCap });
       whyDelayTimer = setTimeout(runPlay, 320);
       const bless = whyNoCap.play();
       if (bless && typeof bless.then === "function") {
@@ -3371,10 +3526,10 @@
       document.body.classList.add("why-intro-locked");
       document.body.classList.remove("why-unlocked");
       window.scrollTo({ top: 0, behavior: "smooth" });
-      runWallpaperCinemaRamp();
       const rf = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
       if (rf && !document.fullscreenElement) { try { Promise.resolve(rf.call(document.documentElement)).catch(() => {}); } catch {} }
       beginNoCapSequence();
+      runWallpaperCinemaRamp({ syncAudio: true, audioEl: whyNoCap });
     }
 
     // Context-aware Wavy: scrolling UP out of all videos starts Wavy IMMEDIATELY with zero 6s wait!
@@ -3476,14 +3631,13 @@
     window.scrollTo(0, 0);
     // Preload hero Villa portrait quietly during No Cap so it paints zero-flicker when scrolled!
     const villaPre = new Image(); villaPre.src = "assets/why/villa.webp";
-    // Unmistakable 3.6x live campus burst -> smoothly eases down to 1.5x!
-    ensureLiveWallpaperPlaying({ ramp: true });
     const fromInit = Boolean(opts.fromInit);
     if (!fromInit) {
       const rf = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
       if (rf && !document.fullscreenElement) { try { Promise.resolve(rf.call(document.documentElement)).catch(() => {}); } catch {} }
     }
     beginNoCapSequence(fromInit);
+    ensureLiveWallpaperPlaying({ ramp: true, syncAudio: true, audioEl: whyNoCap });
   }
   function leaveWhy() {
     clearTimeout(whyDelayTimer); clearTimeout(whyFallbackTimer); clearTimeout(whyFlagTimer);
@@ -3498,8 +3652,9 @@
     whyUnlocked = false;
     whyHoverPreviewActive = false;
     whyFlagClicks = 0;
+    cancelAnimationFrame(wpRampRaf); wpRampRaf = 0;
     const wp = document.getElementById("live-wallpaper-video");
-    if (wp) ensureLiveWallpaperPlaying({ ramp: false });
+    if (wp) { wp.style.transform = ""; ensureLiveWallpaperPlaying({ ramp: false }); }
     if (whyNoCap) { whyNoCap.pause(); whyNoCap.currentTime = 0; }
     if (whyWavy) { whyWavy.pause(); whyWavy.currentTime = 0; }
     document.querySelectorAll("#view-why .why-vid-tile video").forEach(v => {
