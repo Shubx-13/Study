@@ -1304,3 +1304,77 @@ window.IPMAT_CHAPTERS = [
 
 /* Reference note — Entrance UG Overview (#17) also lists LR (0/36 lessons, 5 topics) & VA (0/25 lessons, 4 topics) */
 window.IPMAT_VARC_EUG_REF = { lrLessons: 36, lrTopics: 5, vaLessons: 25, vaTopics: 4 };
+
+/* ==========================================================================
+   Word Power Made Easy (Norman Lewis) — Complete Index, 47 Core Sessions (×3)
+   + Post-47 Ending Chapters (×1) · Total Book = 514p + 17p front = 531p
+   Sections 1–2 (pp. 1–30 + cover) already read once; 1,600 preserved target.
+   ========================================================================== */
+window.WPME_BOOK = (() => {
+  const sections = [
+    { sec: 3,  title: "How to Talk About Personality Types",                     sessions: [1, 2, 3],             pageStart: 31,  pageEnd: 57,  passes: 3 },
+    { sec: 4,  title: "How to Talk About Doctors",                               sessions: [4, 5, 6],             pageStart: 58,  pageEnd: 82,  passes: 3 },
+    { sec: 5,  title: "How to Talk About Various Practitioners",                 sessions: [7, 8, 9, 10],         pageStart: 83,  pageEnd: 113, passes: 3 },
+    { sec: 6,  title: "How to Talk About Science and Scientists",                sessions: [11, 12, 13],          pageStart: 114, pageEnd: 144, passes: 3 },
+    { sec: 7,  title: "How to Talk About Liars and Lying",                       sessions: [14, 15, 16, 17],      pageStart: 145, pageEnd: 178, passes: 3 },
+    { sec: 8,  title: "How to Check Your Progress (Comprehensive Test 1)",       sessions: [18],                  pageStart: 179, pageEnd: 188, passes: 3 },
+    { sec: 9,  title: "How to Talk About Actions",                               sessions: [19, 20, 21, 22, 23],  pageStart: 189, pageEnd: 236, passes: 3 },
+    { sec: 10, title: "How to Talk About Various Habits",                        sessions: [24, 25, 26, 27],      pageStart: 237, pageEnd: 275, passes: 3 },
+    { sec: 11, title: "How to Insult Your Enemies",                              sessions: [28, 29, 30, 31],      pageStart: 276, pageEnd: 331, passes: 3 },
+    { sec: 12, title: "How to Flatter Your Friends",                             sessions: [32, 33, 34, 35, 36, 37], pageStart: 332, pageEnd: 383, passes: 3 },
+    { sec: 13, title: "How to Check Your Progress (Comprehensive Test 2)",       sessions: [38],                  pageStart: 384, pageEnd: 392, passes: 3 },
+    { sec: 14, title: "How to Talk About Common Phenomena & Occurrences",        sessions: [39, 40, 41],          pageStart: 393, pageEnd: 441, passes: 3 },
+    { sec: 15, title: "How to Talk About What Goes On",                          sessions: [42, 43, 44],          pageStart: 442, pageEnd: 466, passes: 3 },
+    { sec: 16, title: "How to Talk About a Variety of Personal Characteristics",   sessions: [45, 46],              pageStart: 467, pageEnd: 485, passes: 3 },
+    { sec: 17, title: "How to Check Your Progress (Comprehensive Test 3)",       sessions: [47],                  pageStart: 486, pageEnd: 491, passes: 3 },
+    { sec: 18, title: "How to Check Your Standing as an Amateur Epidemiologist",  sessions: [],   unitLabel: "Ch 18", pageStart: 492, pageEnd: 509, passes: 1 },
+    { sec: 19, title: "How to Keep Building Your Vocabulary",                    sessions: [],   unitLabel: "Ch 19", pageStart: 510, pageEnd: 514, passes: 1 }
+  ];
+  const units = [];
+  sections.forEach(s => {
+    const totalPg = s.pageEnd - s.pageStart + 1;
+    if (s.sessions && s.sessions.length) {
+      const k = s.sessions.length;
+      const base = Math.floor(totalPg / k), rem = totalPg % k;
+      let cur = s.pageStart;
+      s.sessions.forEach((sNum, i) => {
+        const pg = base + (i < rem ? 1 : 0);
+        const start = cur, end = cur + pg - 1;
+        cur = end + 1;
+        units.push({
+          id: `s${sNum}`,
+          sec: s.sec,
+          secTitle: s.title,
+          sessionNum: sNum,
+          label: `Session ${sNum}`,
+          shortLabel: `S${sNum}`,
+          pageStart: start,
+          pageEnd: end,
+          pages: pg,
+          passes: s.passes
+        });
+      });
+    } else {
+      units.push({
+        id: `sec${s.sec}`,
+        sec: s.sec,
+        secTitle: s.title,
+        sessionNum: null,
+        label: s.unitLabel || `Sec ${s.sec}`,
+        shortLabel: s.unitLabel || `Sec ${s.sec}`,
+        pageStart: s.pageStart,
+        pageEnd: s.pageEnd,
+        pages: totalPg,
+        passes: s.passes
+      });
+    }
+  });
+  return {
+    title: "Word Power Made Easy",
+    bufferTotalPages: 1600,
+    actualTotalPages: 1406, // 461p (S1–S47) × 3 + 23p (Sec 18–19) × 1
+    coreSessionsCount: 47,
+    sections,
+    units
+  };
+})();

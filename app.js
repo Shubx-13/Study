@@ -289,6 +289,30 @@
       showedUpDates: []
     };
   }
+  const WPME = window.WPME_BOOK || { bufferTotalPages: 1600, actualTotalPages: 1406, sections: [], units: [] };
+  const WPME_CORE = WPME.units.filter(u => u.passes >= 2);
+  function createDefaultWpme() {
+    return {
+      pass1Done: new Array(WPME.units.length).fill(false),
+      pass2Done: new Array(WPME_CORE.length).fill(false),
+      pass3Done: new Array(WPME_CORE.length).fill(false),
+      extraPages: 0,
+      pagesLoggedByDate: {},
+      habitsByDate: {}
+    };
+  }
+  function normalizeWpme(raw) {
+    const d = createDefaultWpme();
+    if (!raw || typeof raw !== "object") return d;
+    return {
+      pass1Done: Array.from({ length: WPME.units.length }, (_, i) => Boolean(raw.pass1Done?.[i])),
+      pass2Done: Array.from({ length: WPME_CORE.length }, (_, i) => Boolean(raw.pass2Done?.[i])),
+      pass3Done: Array.from({ length: WPME_CORE.length }, (_, i) => Boolean(raw.pass3Done?.[i])),
+      extraPages: Math.max(0, Number(raw.extraPages) || 0),
+      pagesLoggedByDate: (raw.pagesLoggedByDate && typeof raw.pagesLoggedByDate === "object") ? { ...raw.pagesLoggedByDate } : {},
+      habitsByDate: (raw.habitsByDate && typeof raw.habitsByDate === "object") ? { ...raw.habitsByDate } : {}
+    };
+  }
 
   function loadState() {
     try {
@@ -365,20 +389,131 @@
 
       // Always rebuild schedule labels cleanly with v7 whole-stage shape (keeps fixed 1 Jan start!)
       merged.masterSchedule = buildMasterSchedule(merged.order, merged.settings, merged.progress);
+      merged.wpme = normalizeWpme(parsed.wpme);
       merged.version = 7;
       return merged;
     } catch {
-      return createDefaultState();
+      const def = createDefaultState();
+      def.wpme = createDefaultWpme();
+      return def;
     }
   }
 
   let state = loadState();
+  if (!state.wpme) state.wpme = createDefaultWpme();
   let filterState = { search: "", volume: "all", match: "all", status: "all", redOnly: false };
+  let chaptersSubMode = "ipmat"; // "ipmat" | "wpme"
+  let wpmeFilter = "all";
+  let wpmeSearch = "";
   let detailChapterId = null;
   let detailReturnTab = "today";
   let detailStage = "note";
   let pendingFlashDateKey = null;
+  const tabScrollY = new Map();
   const saveState = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {} };
+
+  /* -------------------- WORD POWER MADE EASY (1,600 BUFFER / 47 SESSIONS ×3 + END ×1) -------------------- */
+  function getWpmeQueue() {
+    const w = state.wpme || createDefaultWpme();
+    const q = [];
+    WPME.units.forEach((u, i) => q.push({ pass: 1, key: `p1:${i}`, passIdx: i, unit: u, done: Boolean(w.pass1Done[i]) }));
+    WPME_CORE.forEach((u, i) => q.push({ pass: 2, key: `p2:${i}`, passIdx: i, unit: u, done: Boolean(w.pass2Done[i]) }));
+    WPME_CORE.forEach((u, i) => q.push({ pass: 3, key: `p3:${i}`, passIdx: i, unit: u, done: Boolean(w.pass3Done[i]) }));
+    return q;
+  }
+  function getWpmeStats(todayKey = dateKey()) {
+    const w = state.wpme || createDefaultWpme();
+    const queue = getWpmeQueue();
+    const totalBlocks = queue.length;
+    const blocksDone = queue.filter(b => b.done).length;
+    const sessionPagesDone = queue.reduce((s, b) => s + (b.done ? b.unit.pages : 0), 0);
+    const extraPages = Math.max(0, Number(w.extraPages) || 0);
+    const bookPagesDone = Math.min(WPME.actualTotalPages, sessionPagesDone + extraPages);
+    const bookPagesRem = Math.max(0, WPME.actualTotalPages - bookPagesDone);
+    const bufferTotal = WPME.bufferTotalPages || 1600;
+    const bufferPagesRem = bookPagesRem === 0 ? 0 : Math.round((bookPagesRem / WPME.actualTotalPages) * bufferTotal);
+    const todayD = dateOnly(new Date());
+    const baseDate = todayD > parseISO(CFG.startDate) ? todayD : parseISO(CFG.startDate);
+    const daysToApr1 = Math.max(1, Math.round((parseISO(CFG.targetDate) - baseDate) / 86400000) + 1);
+    const dailyTarget = bufferPagesRem === 0 ? 0 : Math.max(1, Math.ceil(bufferPagesRem / daysToApr1));
+    const todayLogged = Math.max(0, Number(w.pagesLoggedByDate[todayKey]) || 0);
+    const todayGoalRem = Math.max(0, dailyTarget - todayLogged);
+
+    const pending = queue.filter(b => !b.done);
+    const todayQueue = [];
+    if (pending.length) {
+      if (todayGoalRem > 0) {
+        let acc = 0;
+        for (const item of pending) {
+          todayQueue.push(item);
+          acc += item.unit.pages;
+          if (acc >= todayGoalRem) break;
+        }
+      } else {
+        todayQueue.push(pending[0]);
+      }
+    }
+    const p1Done = w.pass1Done.filter(Boolean).length;
+    const p2Done = w.pass2Done.filter(Boolean).length;
+    const p3Done = w.pass3Done.filter(Boolean).length;
+    const curPass = pending[0]?.pass || 4;
+    const todayHabits = w.habitsByDate[todayKey] || {};
+    const habitStreak = key => {
+      let c = 0;
+      for (let k = 0; k < 7; k++) {
+        if (w.habitsByDate[dateKey(addDays(new Date(), -k))]?.[key]) c++;
+      }
+      return c;
+    };
+    return {
+      queue, pending, todayQueue, totalBlocks, blocksDone,
+      sessionPagesDone, extraPages, bookPagesDone, bookPagesRem,
+      bufferTotal, bufferPagesRem, bufferPagesDone: bufferTotal - bufferPagesRem,
+      daysToApr1, dailyTarget, todayLogged, todayGoalRem,
+      p1Done, p1Total: w.pass1Done.length, p2Done, p2Total: w.pass2Done.length, p3Done, p3Total: w.pass3Done.length,
+      curPass, todayHabits, calc7: habitStreak("calc"), rote7: habitStreak("rote")
+    };
+  }
+  function toggleWpmePass(pass, passIdx) {
+    const w = state.wpme || (state.wpme = createDefaultWpme());
+    const arr = pass === 1 ? w.pass1Done : (pass === 2 ? w.pass2Done : w.pass3Done);
+    const unit = pass === 1 ? WPME.units[passIdx] : WPME_CORE[passIdx];
+    if (!arr || !unit || passIdx < 0 || passIdx >= arr.length) return;
+    const nextVal = !arr[passIdx];
+    arr[passIdx] = nextVal;
+    const tk = dateKey();
+    w.pagesLoggedByDate[tk] = Math.max(0, (Number(w.pagesLoggedByDate[tk]) || 0) + (nextVal ? unit.pages : -unit.pages));
+    if (nextVal && !state.showedUpDates.includes(tk)) state.showedUpDates.push(tk);
+    saveState(); renderAllViews();
+    if (nextVal) {
+      launchHearts(14);
+      showToast(`✓ WPME Pass ${pass} · ${unit.label} (${unit.pages} pg) logged!`);
+    } else {
+      showToast(`Unchecked WPME Pass ${pass} · ${unit.label}`);
+    }
+  }
+  function adjustWpmeTodayPages(delta) {
+    const w = state.wpme || (state.wpme = createDefaultWpme());
+    const tk = dateKey();
+    const prevExtra = Math.max(0, Number(w.extraPages) || 0);
+    const nextExtra = Math.max(0, prevExtra + delta);
+    const applied = nextExtra - prevExtra;
+    if (applied === 0 && delta < 0 && (Number(w.pagesLoggedByDate[tk]) || 0) <= 0) return;
+    w.extraPages = nextExtra;
+    w.pagesLoggedByDate[tk] = Math.max(0, (Number(w.pagesLoggedByDate[tk]) || 0) + delta);
+    if (delta > 0 && !state.showedUpDates.includes(tk)) state.showedUpDates.push(tk);
+    saveState(); renderAllViews();
+  }
+  function toggleDailyHabit(habitKey) {
+    const w = state.wpme || (state.wpme = createDefaultWpme());
+    const tk = dateKey();
+    const dayObj = w.habitsByDate[tk] || (w.habitsByDate[tk] = {});
+    const nowOn = !dayObj[habitKey];
+    dayObj[habitKey] = nowOn;
+    if (nowOn && !state.showedUpDates.includes(tk)) state.showedUpDates.push(tk);
+    saveState(); renderAllViews();
+    if (nowOn) launchHearts(12);
+  }
 
   /* -------------------- LIVE TASK STATUS ENGINE (Powers Every Single Badge, Bar & Chip!) -------------------- */
   function getTaskStatus(task) {
@@ -754,13 +889,72 @@
           </details>` : ""}
       </div>` : "";
 
+    const wp = getWpmeStats(realToday);
+    const wpPct = Math.min(100, Math.round((wp.bookPagesDone / WPME.actualTotalPages) * 100));
+    const wpGoalDone = wp.dailyTarget > 0 && wp.todayGoalRem === 0;
+    const habitCardHTML = `
+      <div class="lane-card glass habit-cycle-card" id="today-wpme-cycle">
+        <div class="lane-header" style="align-items:flex-start;">
+          <div>
+            <h3>+1h Daily Memory &amp; Speed <span class="chip" style="font-size:10px;padding:2px 8px;margin-left:4px;border-color:rgba(251,146,60,0.45);color:#fed7aa;">Separate from 2.5h IPMAT</span></h3>
+            <div style="font-size:11.5px;color:var(--text-tertiary);margin-top:3px;">Word Power Made Easy (~30m) + Speed Calculations (~15m) + Formulas &amp; Rote Recall (~15m)</div>
+          </div>
+          <div class="wpme-head-meta">
+            <span class="lane-tag tabular" style="${wpGoalDone ? "background:rgba(52,211,153,0.22);color:#6ee7b7;border-color:rgba(52,211,153,0.48);" : ""}">${wpGoalDone ? `✓ Today ${wp.todayLogged}/${wp.dailyTarget} pg` : `Need ${wp.dailyTarget} pg/day`}</span>
+            <button class="btn btn-glass btn-sm" id="btn-open-wpme-table" type="button">WPME Table →</button>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--text-secondary);" class="tabular">
+          <span>Book: <strong>${wp.bookPagesDone}</strong> / ${WPME.actualTotalPages} pg (${wp.blocksDone}/${wp.totalBlocks} blocks · P1 ${wp.p1Done}/${wp.p1Total} · P2 ${wp.p2Done}/${wp.p2Total} · P3 ${wp.p3Done}/${wp.p3Total})</span>
+          <span>1,600 Buffer Target: <strong>${wp.bufferPagesRem} pg left</strong> ÷ ${wp.daysToApr1}d = <strong>${wp.dailyTarget} pg/d</strong></span>
+        </div>
+        <div class="wpme-prog-bar"><div class="wpme-prog-fill" style="width:${wpPct}%"></div></div>
+        <div class="wpme-pg-bar tabular">
+          <span>${wp.curPass <= 3 ? `Active Pass ${wp.curPass}/3 · Today's target: <strong>${wp.dailyTarget} pages</strong>` : "🎉 All 47×3 sessions + ending sections completed!"}</span>
+          <div class="wpme-pg-step">
+            <span style="color:var(--text-tertiary);">Today logged: <strong>${wp.todayLogged} pg</strong></span>
+            <button type="button" id="wpme-pg-minus" title="Subtract 1 page">−</button>
+            <button type="button" id="wpme-pg-plus" title="Add 1 manual page read">+1p</button>
+            <button type="button" id="wpme-pg-plus5" style="width:auto;padding:0 8px;border-radius:99px;font-size:10.5px;" title="Add 5 manual pages">+5p</button>
+          </div>
+        </div>
+        ${wp.todayQueue.length ? `
+          <div class="wpme-sess-list">
+            ${wp.todayQueue.map(item => `
+              <div class="wpme-sess-row">
+                <div class="wpme-sess-info">
+                  <strong>Pass ${item.pass} · ${esc(item.unit.label)} — ${esc(item.unit.secTitle)}</strong>
+                  <small>Pages ${item.unit.pageStart}–${item.unit.pageEnd} (${item.unit.pages} pg) · ${wpGoalDone ? "Read ahead (bonus!)" : `${wp.todayGoalRem} pg needed for today's ${wp.dailyTarget} pg quota`}</small>
+                </div>
+                <button class="done-btn is-sm" type="button" data-wpme-pass="${item.pass}" data-wpme-idx="${item.passIdx}">${wpGoalDone ? "+ Advance" : "✓ Done"}</button>
+              </div>
+            `).join("")}
+          </div>` : ""}
+        <div class="habit-drills-grid">
+          <button type="button" class="habit-drill-btn ${wp.todayHabits.calc ? "is-done" : ""}" id="btn-habit-calc">
+            <div>
+              <strong>Speed Math &amp; Calculations (~15m)</strong>
+              <small>Tables, squares, cubes, fractions ↔ %, mental drills · ${wp.calc7}/7d</small>
+            </div>
+            <span class="habit-drill-tick">${wp.todayHabits.calc ? "✓" : "○"}</span>
+          </button>
+          <button type="button" class="habit-drill-btn ${wp.todayHabits.rote ? "is-done" : ""}" id="btn-habit-rote">
+            <div>
+              <strong>Formulas &amp; Rote Memory (~15m)</strong>
+              <small>Identities, logs, geometry rules, vocab roots · ${wp.rote7}/7d</small>
+            </div>
+            <span class="habit-drill-tick">${wp.todayHabits.rote ? "✓" : "○"}</span>
+          </button>
+        </div>
+      </div>`;
+
     el.innerHTML = `
       <div class="today-hero glass">
         <div>
           <div class="live-clock-row tabular"><span class="dot-pulse"></span><span>LIVE NOW · <span id="today-live-clock">--</span></span></div>
-          <div class="today-eyebrow">${isPreStart ? `Starts 1 Jan 2027 (${daysToStart}d away) · Tap any individual level chip to tick live` : `${fmtFull(realToday)} · Fixed Cycle Schedule`}</div>
+          <div class="today-eyebrow">${isPreStart ? `Starts 1 Jan 2027 (${daysToStart}d away) · Tap any individual level chip to tick live` : `${fmtFull(realToday)} · Cycle Schedule`}</div>
           <h1 class="today-greeting">Hey Shub, what's up? <span style="color:#f472b6;">♥</span></h1>
-          <p class="today-sub">Completed levels cross out emerald; remaining levels glow circled across Today & Weekly.</p>
+          <p class="today-sub">Completed levels cross out emerald; remaining levels glow circled across Today &amp; Weekly.</p>
         </div>
         <div class="live-countdown tabular">
           <div class="cd-unit"><b data-cd-d>--</b><span>DAYS</span></div>
@@ -840,10 +1034,18 @@
           })() : ""}
         </div>
       </div>
+      ${habitCardHTML}
     `;
 
     el.querySelector("#btn-next-q").addEventListener("click", () => { state.quoteIdx = (state.quoteIdx + 1) % QUOTES.length; saveState(); renderToday(); });
     el.querySelector("#btn-go-wk")?.addEventListener("click", () => { state.selectedWeek = activeWeek.num; switchTab("weekly"); });
+    el.querySelector("#btn-open-wpme-table")?.addEventListener("click", () => { chaptersSubMode = "wpme"; switchTab("chapters"); });
+    el.querySelector("#wpme-pg-minus")?.addEventListener("click", () => adjustWpmeTodayPages(-1));
+    el.querySelector("#wpme-pg-plus")?.addEventListener("click", () => adjustWpmeTodayPages(1));
+    el.querySelector("#wpme-pg-plus5")?.addEventListener("click", () => adjustWpmeTodayPages(5));
+    el.querySelectorAll("[data-wpme-pass]").forEach(b => b.addEventListener("click", () => toggleWpmePass(Number(b.dataset.wpmePass), Number(b.dataset.wpmeIdx))));
+    el.querySelector("#btn-habit-calc")?.addEventListener("click", () => toggleDailyHabit("calc"));
+    el.querySelector("#btn-habit-rote")?.addEventListener("click", () => toggleDailyHabit("rote"));
     el.querySelectorAll("[data-jump-day]").forEach(r => r.addEventListener("click", () => {
       state.selectedWeek = Number(r.dataset.jumpWk);
       pendingFlashDateKey = r.dataset.jumpDay;
@@ -954,6 +1156,25 @@
         <div class="vol-tile-foot tabular"><strong>${pct(avg)}</strong><span>Open →</span></div></div>`;
     }).join("");
 
+    const wpDash = getWpmeStats(realToday);
+    const wpDashPct = Math.min(100, Math.round((wpDash.bookPagesDone / WPME.actualTotalPages) * 100));
+    const wpDashCard = `
+      <div class="panel-card glass" style="margin-bottom:16px;">
+        <div class="rc-top" style="margin-bottom:8px;">
+          <div class="rc-title-wrap">
+            <h3>Word Power Made Easy · +1h Cycle</h3>
+            <span class="chip tabular">${wpDash.dailyTarget} pg/day to 1 Apr (${wpDash.daysToApr1}d left)</span>
+          </div>
+          <button class="btn btn-glass btn-sm" id="dash-open-wpme" type="button">Open WPME Table →</button>
+        </div>
+        <div class="wpme-summary-strip tabular" style="margin-bottom:8px;">
+          <div class="rc-cell"><span>Actual Book Progress</span><strong>${wpDash.bookPagesDone} / ${WPME.actualTotalPages}</strong><small>${wpDashPct}% complete (${wpDash.blocksDone}/${wpDash.totalBlocks} blocks)</small></div>
+          <div class="rc-cell"><span>1,600 Buffer Target</span><strong>${wpDash.bufferPagesRem} pg left</strong><small>${wpDash.dailyTarget} pg/day needed</small></div>
+          <div class="rc-cell"><span>3 Passes (47×3 + End)</span><strong>P1 ${wpDash.p1Done}/${wpDash.p1Total}</strong><small>P2 ${wpDash.p2Done}/${wpDash.p2Total} · P3 ${wpDash.p3Done}/${wpDash.p3Total}</small></div>
+          <div class="rc-cell"><span>Daily Calc &amp; Formulas</span><strong>${(wpDash.todayHabits.calc ? 1 : 0) + (wpDash.todayHabits.rote ? 1 : 0)}/2 Today</strong><small>Calc ${wpDash.calc7}/7d · Formulas ${wpDash.rote7}/7d</small></div>
+        </div>
+      </div>`;
+
     el.innerHTML = `
       <div class="section-header glass"><div><h2>Dashboard</h2><p>${dailyPace.toFixed(1)}h/day · ${state.settings.videoSpeed}× videos · ${g.chDone}/${g.chTotal} chapters completed</p></div><span class="chip chip-done tabular">${hrs(rem.total)} left</span></div>
       <div class="dash-grid-top">
@@ -965,6 +1186,7 @@
       </div>
       ${realityCard}
       <div class="forecasts-row">${forecasts}</div>
+      ${wpDashCard}
       <div class="vol-tiles">${vols}</div>
       <div class="two-col">
         <div class="panel-card glass">
@@ -1034,6 +1256,7 @@
     el.querySelector("#rc-pace-u")?.addEventListener("click", () => updateDailyPace((state.settings.dailyHours || 2.5) + 0.5));
     el.querySelector("#rc-pace-reset")?.addEventListener("click", () => updateDailyPace(CFG.defaultSettings.dailyHours));
 
+    el.querySelector("#dash-open-wpme")?.addEventListener("click", () => { chaptersSubMode = "wpme"; switchTab("chapters"); });
     el.querySelectorAll("[data-jvol]").forEach(t => t.addEventListener("click", () => { switchTab("journey"); setTimeout(() => document.getElementById(`journey-${t.dataset.jvol}`)?.scrollIntoView({ behavior: "smooth" }), 60); }));
     el.querySelector("#d-exp-json").addEventListener("click", exportJSON);
     el.querySelector("#d-imp-json").addEventListener("click", () => document.getElementById("json-file-input").click());
@@ -1089,14 +1312,20 @@
   })();
   const routeUrl = (tab = "today", chId = null) => {
     if (!location.protocol.startsWith("http")) return location.pathname + location.search;
-    if (chId && CHAPTER_MAP.has(chId)) return `${APP_BASE}chapters/${encodeURIComponent(chId)}/`;
+    if (chId && CHAPTER_MAP.has(chId)) {
+      const base = `${APP_BASE}chapters/${encodeURIComponent(chId)}/`;
+      return (tab && tab !== "chapters") ? `${base}?from=${encodeURIComponent(tab)}` : base;
+    }
     if (!tab || tab === "today") return APP_BASE;
     if (VALID_TABS.includes(tab)) return `${APP_BASE}${tab}/`;
     return APP_BASE;
   };
   const cleanRouteUrl = () => routeUrl(detailChapterId ? detailReturnTab : (state?.activeTab || "today"), detailChapterId);
-  function parsePathRoute(rawPath) {
-    let rel = String(rawPath || location.pathname || "/");
+  function parsePathRoute(rawPath, rawSearch = "") {
+    const str = String(rawPath || location.pathname || "/");
+    const qIdx = str.indexOf("?");
+    let rel = qIdx >= 0 ? str.slice(0, qIdx) : str;
+    const qs = qIdx >= 0 ? str.slice(qIdx) : String(rawSearch || location.search || "");
     if (APP_BASE !== "/" && rel.toLowerCase().startsWith(APP_BASE.toLowerCase())) {
       rel = rel.slice(APP_BASE.length);
     } else {
@@ -1108,7 +1337,11 @@
     const head = (parts[0] || "").toLowerCase();
     if (head === "chapters" && parts[1]) {
       const decId = decodeURIComponent(parts[1]);
-      if (CHAPTER_MAP.has(decId)) return { tab: "chapters", chId: decId };
+      if (CHAPTER_MAP.has(decId)) {
+        let fromQ = "";
+        try { fromQ = new URLSearchParams(qs).get("from") || ""; } catch {}
+        return { tab: VALID_TABS.includes(fromQ) ? fromQ : "chapters", chId: decId };
+      }
     }
     if (VALID_TABS.includes(head)) return { tab: head, chId: null };
     return { tab: "today", chId: null };
@@ -1129,19 +1362,29 @@
     if (!preferPath && histState && VALID_TABS.includes(histState.tab)) {
       return { tab: histState.tab, chId: histState.chId && CHAPTER_MAP.has(histState.chId) ? histState.chId : null };
     }
-    // Always derive direct page loads from URL path — NEVER from localStorage state.activeTab!
-    // Bare /Study/ ALWAYS opens Home (Today), /Study/why/ opens Why!
-    return parsePathRoute(location.pathname);
+    // Preserve ?from=<door> even on direct reloads or 404 deep-path restores!
+    return parsePathRoute(location.pathname, location.search);
   }
   function pushRoute(tab, chId = null, replace = false) {
     if (!location.protocol.startsWith("http")) return;
     const normCh = chId || null;
     const targetUrl = routeUrl(tab, normCh);
     const cur = history.state;
-    if (cur && cur.tab === tab && (cur.chId || null) === normCh && location.pathname === targetUrl && !location.hash) return;
+    const curFull = location.pathname + location.search;
+    if (cur && cur.tab === tab && (cur.chId || null) === normCh && curFull === targetUrl && !location.hash) return;
     const nextState = { tab, chId: normCh, appAnchored: true };
     if (replace) history.replaceState(nextState, "", targetUrl);
     else history.pushState(nextState, "", targetUrl);
+  }
+  function getSavedTabScroll(tab) {
+    if (tabScrollY.has(tab)) return tabScrollY.get(tab) || 0;
+    try { return Number(sessionStorage.getItem(`study_scroll_${tab}`)) || 0; } catch { return 0; }
+  }
+  function saveCurrentTabScroll(tab) {
+    if (!tab || detailChapterId) return;
+    const y = window.scrollY || 0;
+    tabScrollY.set(tab, y);
+    try { sessionStorage.setItem(`study_scroll_${tab}`, String(Math.round(y))); } catch {}
   }
   function firstPendingStage(ch) {
     const st = getChapterStats(ch);
@@ -1153,6 +1396,7 @@
   }
   function openChapter(id, fromTab = state.activeTab, focusStage = null, opts = {}) {
     const ch = CHAPTER_MAP.get(id); if (!ch) return;
+    if (!detailChapterId && !opts.fromHistory) saveCurrentTabScroll(fromTab || state.activeTab);
     detailChapterId = id;
     if (fromTab && fromTab !== "chapter-detail" && VALID_TABS.includes(fromTab)) detailReturnTab = fromTab;
     detailStage = focusStage || firstPendingStage(ch);
@@ -1163,7 +1407,13 @@
     if (!opts.fromHistory) pushRoute(detailReturnTab, id, Boolean(opts.replace));
     window.scrollTo(0, 0);
   }
-  function closeChapter() { detailChapterId = null; switchTab(detailReturnTab || "journey"); }
+  function closeChapter() {
+    const door = detailReturnTab || "journey";
+    const restoreY = getSavedTabScroll(door);
+    detailChapterId = null;
+    switchTab(door, { scrollTop: false });
+    requestAnimationFrame(() => window.scrollTo(0, restoreY));
+  }
 
   function renderChapterDetail() {
     const ch = CHAPTER_MAP.get(detailChapterId); if (!ch) return;
@@ -1355,9 +1605,86 @@
       saveState(); renderAllViews(); showToast("Order updated — schedule re-synced (progress kept!)");
     }));
   }
+  function renderWpmeRows(tbody) {
+    const w = state.wpme || createDefaultWpme();
+    const q = wpmeSearch.trim().toLowerCase();
+    let coreCursor = 0;
+    const rows = WPME.units.map((u, uIdx) => {
+      const hasMulti = u.passes >= 2;
+      const coreIdx = hasMulti ? coreCursor++ : -1;
+      const d1 = Boolean(w.pass1Done[uIdx]);
+      const d2 = hasMulti ? Boolean(w.pass2Done[coreIdx]) : false;
+      const d3 = hasMulti ? Boolean(w.pass3Done[coreIdx]) : false;
+      const allDone = hasMulti ? (d1 && d2 && d3) : d1;
+      return { u, uIdx, coreIdx, hasMulti, d1, d2, d3, allDone };
+    }).filter(r => {
+      if (wpmeFilter === "pending" && r.allDone) return false;
+      if (wpmeFilter === "done" && !r.allDone) return false;
+      if (wpmeFilter === "p1" && r.d1) return false;
+      if (wpmeFilter === "p2" && (!r.hasMulti || r.d2)) return false;
+      if (wpmeFilter === "p3" && (!r.hasMulti || r.d3)) return false;
+      if (q && !`sec ${r.u.sec} ${r.u.secTitle} ${r.u.label} pp ${r.u.pageStart}-${r.u.pageEnd}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    tbody.innerHTML = rows.map(r => `
+      <tr class="${r.allDone ? "is-done" : ""}">
+        <td class="tabular" style="width:48px;font-weight:780;color:var(--text-tertiary);">§${r.u.sec}</td>
+        <td class="sync-name-cell"><strong>${esc(r.u.secTitle)}</strong><div class="sub-tags"><span class="chip" style="padding:1.5px 6px;font-size:9px;">${r.hasMulti ? "3× Core" : "1× End Part"}</span></div></td>
+        <td style="font-weight:750;">${esc(r.u.label)}</td>
+        <td class="tabular">${r.u.pageStart}–${r.u.pageEnd}</td>
+        <td class="tabular">${r.u.pages} pg</td>
+        <td>
+          <div class="wpme-pass-pills">
+            <button type="button" class="wpme-pass-btn ${r.d1 ? "is-done" : ""}" data-wt-p="1" data-wt-i="${r.uIdx}">${r.d1 ? "✓ P1" : "Pass 1"}</button>
+            ${r.hasMulti
+              ? `<button type="button" class="wpme-pass-btn ${r.d2 ? "is-done" : ""}" data-wt-p="2" data-wt-i="${r.coreIdx}">${r.d2 ? "✓ P2" : "Pass 2"}</button>
+                 <button type="button" class="wpme-pass-btn ${r.d3 ? "is-done" : ""}" data-wt-p="3" data-wt-i="${r.coreIdx}">${r.d3 ? "✓ P3" : "Pass 3"}</button>`
+              : `<span class="wpme-pass-btn is-na">1× Only</span>`}
+          </div>
+        </td>
+      </tr>`).join("") || `<tr><td colspan="6" style="text-align:center;padding:30px;color:var(--text-tertiary);">No WPME sessions match.</td></tr>`;
+
+    tbody.querySelectorAll("[data-wt-p]").forEach(btn => btn.addEventListener("click", () => {
+      toggleWpmePass(Number(btn.dataset.wtP), Number(btn.dataset.wtI));
+    }));
+  }
   function renderChapters() {
     const el = document.getElementById("view-chapters");
-    el.innerHTML = `<div class="section-header glass"><div><h2>Chapters</h2><p>Master · AB Videos · AB Test · Entrance UG side-by-side.</p></div><button class="btn btn-glass btn-sm" id="btn-csv">Export CSV</button></div>
+    const modeSwitch = `<div class="chapters-mode-switch" role="tablist">
+      <button type="button" class="${chaptersSubMode === "ipmat" ? "is-active" : ""}" data-ch-mode="ipmat">IPMAT (${BASE_CHAPTERS.length})</button>
+      <button type="button" class="${chaptersSubMode === "wpme" ? "is-active" : ""}" data-ch-mode="wpme">Word Power Made Easy (${WPME.units.length})</button>
+    </div>`;
+
+    if (chaptersSubMode === "wpme") {
+      const wp = getWpmeStats();
+      el.innerHTML = `<div class="section-header glass"><div><h2>Word Power Made Easy</h2><p>Index §§3–19 (pp. 31–514) · 47 core sessions ×3 + Ch 18–19 ×1 · Preserved 1,600 buffer before 1 Apr</p></div>${modeSwitch}</div>
+        <div class="wpme-summary-strip tabular">
+          <div class="wpme-kpi glass"><span>Actual Book Done</span><strong>${wp.bookPagesDone} / ${WPME.actualTotalPages}</strong><small>${wp.blocksDone}/${wp.totalBlocks} session-passes</small></div>
+          <div class="wpme-kpi glass"><span>1,600 Buffer Target</span><strong>${wp.bufferPagesRem} left</strong><small>Divided by ${wp.daysToApr1}d left before 1 Apr</small></div>
+          <div class="wpme-kpi glass"><span>Daily Rounded Goal</span><strong>${wp.dailyTarget} pg/day</strong><small>Today logged: ${wp.todayLogged} pg</small></div>
+          <div class="wpme-kpi glass"><span>Pass Breakdown</span><strong>P1 ${wp.p1Done}/${wp.p1Total}</strong><small>P2 ${wp.p2Done}/${wp.p2Total} · P3 ${wp.p3Done}/${wp.p3Total}</small></div>
+        </div>
+        <div class="toolbar glass">
+          <input class="search-input" id="w-q" type="search" placeholder="Search section, Session #, or page range..." value="${esc(wpmeSearch)}" />
+          <select class="filter-select" id="w-flt">
+            <option value="all" ${wpmeFilter === "all" ? "selected" : ""}>All 49 Index Units</option>
+            <option value="pending" ${wpmeFilter === "pending" ? "selected" : ""}>Remaining Any Pass</option>
+            <option value="p1" ${wpmeFilter === "p1" ? "selected" : ""}>Pending Pass 1</option>
+            <option value="p2" ${wpmeFilter === "p2" ? "selected" : ""}>Pending Pass 2</option>
+            <option value="p3" ${wpmeFilter === "p3" ? "selected" : ""}>Pending Pass 3</option>
+            <option value="done" ${wpmeFilter === "done" ? "selected" : ""}>Completed All Passes</option>
+          </select>
+        </div>
+        <div class="chapter-table-wrap glass"><div class="chapter-table-scroll"><table class="sync-table"><thead><tr><th>Sec</th><th>Index Chapter (Starting §3)</th><th>Unit</th><th>Pages Range</th><th>Length</th><th>3-Pass Sync</th></tr></thead><tbody id="w-tb"></tbody></table></div></div>`;
+      const tb = el.querySelector("#w-tb"); renderWpmeRows(tb);
+      el.querySelectorAll("[data-ch-mode]").forEach(b => b.addEventListener("click", () => { chaptersSubMode = b.dataset.chMode; renderChapters(); }));
+      el.querySelector("#w-q").addEventListener("input", e => { wpmeSearch = e.target.value; renderWpmeRows(tb); });
+      el.querySelector("#w-flt").addEventListener("change", e => { wpmeFilter = e.target.value; renderWpmeRows(tb); });
+      return;
+    }
+
+    el.innerHTML = `<div class="section-header glass"><div><h2>Chapters</h2><p>Master · AB Videos · AB Test · Entrance UG side-by-side.</p></div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">${modeSwitch}<button class="btn btn-glass btn-sm" id="btn-csv">Export CSV</button></div></div>
       <div class="toolbar glass">
         <input class="search-input" id="c-q" type="search" placeholder="Search chapter, AB name, EUG name, red row..." value="${esc(filterState.search)}" />
         <select class="filter-select" id="c-vol"><option value="all">All Volumes</option>${VOLUMES.map(v => `<option value="${v.id}" ${filterState.volume === v.id ? "selected" : ""}>VOL ${v.code}</option>`).join("")}</select>
@@ -1367,6 +1694,7 @@
       </div>
       <div class="chapter-table-wrap glass"><div class="chapter-table-scroll"><table class="sync-table"><thead><tr><th>#</th><th>Master Chapter</th><th>AB Videos</th><th>AB Test</th><th>Entrance UG</th><th>Match</th><th>Notes</th><th>Progress</th></tr></thead><tbody id="c-tb"></tbody></table></div></div>`;
     const tb = el.querySelector("#c-tb"); renderChapterRows(tb);
+    el.querySelectorAll("[data-ch-mode]").forEach(b => b.addEventListener("click", () => { chaptersSubMode = b.dataset.chMode; renderChapters(); }));
     el.querySelector("#c-q").addEventListener("input", e => { filterState.search = e.target.value; renderChapterRows(tb); });
     el.querySelector("#c-vol").addEventListener("change", e => { filterState.volume = e.target.value; renderChapterRows(tb); });
     el.querySelector("#c-mat").addEventListener("change", e => { filterState.match = e.target.value; renderChapterRows(tb); });
@@ -1581,7 +1909,7 @@
   }
   function registerCinemaSW() {
     if (!location.protocol.startsWith("http") || !("serviceWorker" in navigator)) return;
-    const swUrl = new URL("sw.js?v=why40", document.baseURI);
+    const swUrl = new URL("sw.js?v=why41", document.baseURI);
     const swScope = new URL("./", document.baseURI).pathname;
     navigator.serviceWorker.register(swUrl.href, { scope: swScope }).catch(() => {});
     try { navigator.storage?.persist?.().catch(() => {}); } catch {}
@@ -1930,8 +2258,8 @@
       .catch(() => { whyBlobInflight.delete(src); onDone?.(null); return null; });
     whyBlobInflight.set(src, p);
   }
-  /* ---- Live Wallpaper 1s Velocity Speed-Ramp: smooth 5.6x fast burst (<=6x HW decode ceiling!) -> 0.85x slow-mo on lyrics (~0.85-1.25s) -> 1.5x glide! ---- */
-  const WP_BURST_SPEED = 5.6;
+  /* ---- Live Wallpaper 1s Velocity Speed-Ramp (ZERO Zoom! Stepped GPU-friendly rate strictly on Why entry!) ---- */
+  const WP_BURST_SPEED = 5.2;
   const WP_DIP_SPEED = 0.85;
   const WP_CRUISE_SPEED = 1.5;
 
@@ -1952,12 +2280,18 @@
 
     const waitStart = performance.now();
     let rampStartMs = 0;
+    let lastRate = WP_CRUISE_SPEED;
+    let lastRateAt = 0;
 
     const step = now => {
+      if (!document.body.classList.contains("why-active")) {
+        wp.playbackRate = WP_CRUISE_SPEED;
+        wpRampRaf = 0;
+        return;
+      }
       const hasAudibleAudio = Boolean(syncAudio && audioEl && !audioEl.paused && audioEl.volume > 0.05);
-      // If No Cap audio hasn't emitted its first frame yet (tiny fullscreen settle / pre-play buffer), hold poised until beat starts!
       if (syncAudio && audioEl && !hasAudibleAudio && (now - waitStart) < 550) {
-        wp.playbackRate = 1.3;
+        if (Math.abs(lastRate - 1.3) > 0.1) { wp.playbackRate = 1.3; lastRate = 1.3; }
         wpRampRaf = requestAnimationFrame(step);
         return;
       }
@@ -1967,39 +2301,33 @@
       }
       const t = hasAudibleAudio ? audioEl.currentTime : ((now - rampStartMs) / 1000);
       let sp = WP_CRUISE_SPEED;
-      let scaleBoost = 0;
 
-      if (t < 0.22) {
-        const u = Math.max(0, t / 0.22);
-        const ease = u * u;
-        sp = 2.0 + (WP_BURST_SPEED - 2.0) * ease;
-        scaleBoost = 0.036 * ease;
+      if (t < 0.20) {
+        const u = Math.max(0, t / 0.20);
+        sp = 1.8 + (WP_BURST_SPEED - 1.8) * (u * u);
       } else if (t < 0.78) {
         sp = WP_BURST_SPEED;
-        scaleBoost = 0.036;
       } else if (t < 1.18) {
-        // Rapid quartic decel straight into slow-motion right when "Main asli mein asli hoon No Cap" hits!
         const u = (t - 0.78) / 0.40;
-        const eo = 1 - Math.pow(1 - u, 4);
-        sp = WP_BURST_SPEED - (WP_BURST_SPEED - WP_DIP_SPEED) * eo;
-        scaleBoost = 0.036 * (1 - eo);
+        sp = WP_BURST_SPEED - (WP_BURST_SPEED - WP_DIP_SPEED) * (1 - Math.pow(1 - u, 4));
       } else if (t < 1.55) {
         sp = WP_DIP_SPEED;
-        scaleBoost = 0;
-      } else if (t < 2.15) {
-        const u = (t - 1.55) / 0.60;
-        const eo = 1 - Math.pow(1 - u, 3);
-        sp = WP_DIP_SPEED + (WP_CRUISE_SPEED - WP_DIP_SPEED) * eo;
-        scaleBoost = 0;
+      } else if (t < 2.10) {
+        const u = (t - 1.55) / 0.55;
+        sp = WP_DIP_SPEED + (WP_CRUISE_SPEED - WP_DIP_SPEED) * (1 - Math.pow(1 - u, 3));
       } else {
         wp.playbackRate = WP_CRUISE_SPEED;
-        wp.style.transform = "";
         wpRampRaf = 0;
         return;
       }
 
-      wp.playbackRate = Math.max(0.5, Math.min(6.0, sp));
-      wp.style.transform = scaleBoost > 0.0005 ? `translate3d(0,0,0) scale(${(1 + scaleBoost).toFixed(4)})` : "";
+      const clamped = Math.max(0.6, Math.min(5.5, sp));
+      // Throttle playbackRate updates to >=55ms steps so Chromium's media clock never stalls at 120Hz!
+      if (Math.abs(clamped - lastRate) >= 0.16 && (now - lastRateAt) >= 55) {
+        wp.playbackRate = clamped;
+        lastRate = clamped;
+        lastRateAt = now;
+      }
       wpRampRaf = requestAnimationFrame(step);
     };
     wpRampRaf = requestAnimationFrame(step);
@@ -2012,11 +2340,12 @@
     wp.loop = true;
     wp.playsInline = true;
     wp.preload = "auto";
-    if (ramp) { runWallpaperCinemaRamp({ syncAudio, audioEl }); return; }
-    if (!wpRampRaf) { wp.playbackRate = WP_CRUISE_SPEED; wp.style.transform = ""; }
+    wp.style.transform = "";
+    if (ramp && document.body.classList.contains("why-active")) { runWallpaperCinemaRamp({ syncAudio, audioEl }); return; }
+    if (!wpRampRaf) wp.playbackRate = WP_CRUISE_SPEED;
     if (wp.paused) wp.play?.().catch(() => {});
   }
-  /* ---- 120fps Cinematic Campus Wind, Drifting Clouds, Rolling Meadow Sun & Individual Floating Petals FX ---- */
+  /* ---- Lightweight Coordinated Campus FX (Pre-baked Sprites · Zero GC Churn · Paused on Frosted Scroll for 120fps!) ---- */
   let wpFxStarted = false;
   function initWallpaperAtmosphereFX() {
     if (wpFxStarted) return;
@@ -2027,142 +2356,121 @@
     wpFxStarted = true;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
-    let W = 0, H = 0, dpr = 1;
+    // Pre-render feathered cloud sprites ONCE so draw() never allocates gradients per frame!
+    const makeCloudSprite = rgb => {
+      const oc = document.createElement("canvas");
+      oc.width = 96; oc.height = 96;
+      const octx = oc.getContext("2d");
+      const g = octx.createRadialGradient(48, 48, 4, 48, 48, 48);
+      g.addColorStop(0, `rgba(${rgb}, 1)`);
+      g.addColorStop(0.55, `rgba(${rgb}, 0.42)`);
+      g.addColorStop(1, `rgba(${rgb}, 0)`);
+      octx.fillStyle = g;
+      octx.fillRect(0, 0, 96, 96);
+      return oc;
+    };
+    const cloudWarm = makeCloudSprite("255, 232, 200");
+    const cloudCool = makeCloudSprite("255, 248, 240");
+
+    let W = 0, H = 0;
     const resize = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       W = window.innerWidth;
       H = window.innerHeight;
-      cv.width = Math.round(W * dpr);
-      cv.height = Math.round(H * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // 1x pixel backing eliminates 2.25x GPU blur/upload cost while keeping particles silky
+      cv.width = W;
+      cv.height = H;
     };
     resize();
     window.addEventListener("resize", resize);
 
-    // 1. Drifting feathered golden/cream clouds across upper sky behind flag & arches
-    const clouds = Array.from({ length: 7 }, (_, i) => ({
-      x: (i / 7) * 1.4 - 0.2,
-      y: 0.04 + Math.random() * 0.19,
-      w: 0.22 + Math.random() * 0.24,
-      h: 0.055 + Math.random() * 0.06,
-      sp: 0.008 + Math.random() * 0.009,
-      a: 0.12 + Math.random() * 0.10,
-      ph: Math.random() * Math.PI * 2,
-      warm: Math.random() > 0.4
-    }));
+    let isScrolling = false, scrollTmr = 0;
+    window.addEventListener("scroll", () => {
+      isScrolling = true;
+      document.body.classList.add("is-scrolling");
+      clearTimeout(scrollTmr);
+      scrollTmr = setTimeout(() => { isScrolling = false; document.body.classList.remove("is-scrolling"); }, 180);
+    }, { passive: true });
 
-    // 2. Curved sunlit wind streams drifting across the campus in organic gusts
-    const gusts = Array.from({ length: 9 }, () => ({
-      x: Math.random() * 1.3 - 0.15,
-      y: 0.16 + Math.random() * 0.66,
-      len: 0.16 + Math.random() * 0.22,
-      sp: 0.055 + Math.random() * 0.075,
-      amp: 8 + Math.random() * 16,
-      ph: Math.random() * Math.PI * 2,
-      a: 0.09 + Math.random() * 0.11,
-      lw: 1.1 + Math.random() * 1.3
+    const clouds = Array.from({ length: 6 }, (_, i) => ({
+      x: (i / 6) * 1.35 - 0.18, y: 0.04 + Math.random() * 0.18,
+      w: 0.22 + Math.random() * 0.22, h: 0.055 + Math.random() * 0.05,
+      sp: 0.008 + Math.random() * 0.009, a: 0.12 + Math.random() * 0.10,
+      ph: Math.random() * Math.PI * 2, warm: Math.random() > 0.4
     }));
-
-    // 3. Individual wildflower-colored petals (each with independent phase, spin, tilt & parallax depth!)
+    const gusts = Array.from({ length: 7 }, () => ({
+      x: Math.random() * 1.3 - 0.15, y: 0.18 + Math.random() * 0.62,
+      len: 0.15 + Math.random() * 0.20, sp: 0.055 + Math.random() * 0.075,
+      amp: 8 + Math.random() * 14, ph: Math.random() * Math.PI * 2,
+      a: 0.09 + Math.random() * 0.10, lw: 1.2 + Math.random()
+    }));
     const petalCols = ["#fb7185", "#fbbf24", "#f472b6", "#fb923c", "#fde68a", "#fff7ed", "#fda4af"];
-    const petals = Array.from({ length: 42 }, () => {
-      const depth = 0.45 + Math.random() * 0.85;
+    const petals = Array.from({ length: 28 }, () => {
+      const depth = 0.5 + Math.random() * 0.75;
       return {
-        x: Math.random(),
-        y: 0.12 + Math.random() * 0.90,
-        sz: (3.2 + Math.random() * 4.4) * depth,
-        vx: (0.018 + Math.random() * 0.028) * depth,
-        vy: (-0.006 + Math.random() * 0.018) * depth,
-        rot: Math.random() * Math.PI * 2,
-        vr: (Math.random() - 0.5) * 2.8,
-        swayPh: Math.random() * Math.PI * 2,
-        swayFrq: 1.2 + Math.random() * 2.1,
-        tiltPh: Math.random() * Math.PI * 2,
-        a: 0.48 + Math.random() * 0.42,
+        x: Math.random(), y: 0.12 + Math.random() * 0.88,
+        sz: (3.2 + Math.random() * 4.0) * depth,
+        vx: (0.018 + Math.random() * 0.028) * depth, vy: (-0.006 + Math.random() * 0.016) * depth,
+        rot: Math.random() * Math.PI * 2, vr: (Math.random() - 0.5) * 2.5,
+        swayPh: Math.random() * Math.PI * 2, swayFrq: 1.2 + Math.random() * 1.8,
+        tiltPh: Math.random() * Math.PI * 2, a: 0.48 + Math.random() * 0.40,
         c: petalCols[Math.floor(Math.random() * petalCols.length)]
       };
     });
-
-    // 4. Luminous golden pollen motes floating individually over the meadow
-    const motes = Array.from({ length: 34 }, () => ({
-      x: Math.random(),
-      y: 0.44 + Math.random() * 0.54,
-      r: 0.9 + Math.random() * 2.1,
-      vx: 0.009 + Math.random() * 0.016,
-      vy: -0.004 - Math.random() * 0.010,
-      ph: Math.random() * Math.PI * 2,
-      sp: 1.1 + Math.random() * 1.9
+    const motes = Array.from({ length: 22 }, () => ({
+      x: Math.random(), y: 0.44 + Math.random() * 0.52,
+      r: 1.0 + Math.random() * 1.9, vx: 0.009 + Math.random() * 0.015,
+      vy: -0.004 - Math.random() * 0.009, ph: Math.random() * Math.PI * 2, sp: 1.1 + Math.random() * 1.6
     }));
 
     let last = performance.now();
     let tGlobal = 0;
     const draw = now => {
-      if (document.hidden || document.body.classList.contains("why-spotlight-open")) { last = now; requestAnimationFrame(draw); return; }
-      const dt = Math.min(0.05, (now - last) / 1000);
+      requestAnimationFrame(draw);
+      const isWhy = document.body.classList.contains("why-active");
+      const isRaw = document.body.dataset.glass === "raw";
+      // Pause canvas fills while hidden, modal open, actively scrolling, OR on Frosted/Glass UI tabs (eliminates 120fps DWM re-blur lag!)
+      if (document.hidden || document.body.classList.contains("why-spotlight-open") || isScrolling || (!isWhy && !isRaw)) {
+        last = now; return;
+      }
+      // Clean ~30fps canvas cap keeps petals velvety without choking browser compositor
+      const rawDtMs = now - last;
+      if (rawDtMs < 31) return;
+      const dt = Math.min(0.06, rawDtMs / 1000);
       last = now;
+
       const wp = document.getElementById("live-wallpaper-video");
-      // Sync FX energy directly to the 5.6x 1s burst -> 0.85x slow-mo lyric drop -> 1.5x live wallpaper velocity ramp!
-      const speedMul = Math.max(0.55, Math.min(6.0, (wp && wp.playbackRate) ? wp.playbackRate : 1.5)) / 1.5;
+      const speedMul = Math.max(0.55, Math.min(5.6, (wp && wp.playbackRate) ? wp.playbackRate : 1.5)) / 1.5;
       tGlobal += dt * speedMul;
       const gustWave = 0.72 + 0.55 * (0.5 + 0.5 * Math.sin(tGlobal * 0.65));
       const effDt = dt * speedMul * gustWave;
 
       ctx.clearRect(0, 0, W, H);
 
-      // Rolling diagonal sunlit breeze bands across the wildflower meadow (gives individual flower patches living light!)
-      const bandX = ((tGlobal * 0.09) % 1.8) - 0.4;
-      const meadowGrad = ctx.createLinearGradient(bandX * W, H * 0.58, (bandX + 0.36) * W, H * 1.0);
-      meadowGrad.addColorStop(0, "rgba(255, 224, 150, 0)");
-      meadowGrad.addColorStop(0.5, "rgba(255, 220, 140, 0.13)");
-      meadowGrad.addColorStop(1, "rgba(255, 224, 150, 0)");
-      ctx.fillStyle = meadowGrad;
-      ctx.fillRect(0, H * 0.56, W, H * 0.44);
-
-      // Drifting sky clouds
       for (const cl of clouds) {
         cl.x += cl.sp * effDt;
         if (cl.x - cl.w > 1.15) cl.x = -cl.w - 0.08;
         const cx = cl.x * W;
         const cy = (cl.y + Math.sin(tGlobal * 0.35 + cl.ph) * 0.008) * H;
-        const rx = cl.w * W;
-        const ry = cl.h * H;
-        const g = ctx.createRadialGradient(cx, cy, ry * 0.1, cx, cy, rx);
-        const col = cl.warm ? "255, 232, 200" : "255, 248, 240";
-        g.addColorStop(0, `rgba(${col}, ${cl.a.toFixed(3)})`);
-        g.addColorStop(0.55, `rgba(${col}, ${(cl.a * 0.45).toFixed(3)})`);
-        g.addColorStop(1, `rgba(${col}, 0)`);
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.scale(1, ry / rx);
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(0, 0, rx, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        const rx = cl.w * W, ry = cl.h * H;
+        ctx.globalAlpha = cl.a;
+        ctx.drawImage(cl.warm ? cloudWarm : cloudCool, cx - rx, cy - ry, rx * 2, ry * 2);
       }
 
-      // Sweeping translucent wind ribbons
+      ctx.lineCap = "round";
       for (const gs of gusts) {
         gs.x += gs.sp * effDt;
-        if (gs.x - gs.len > 1.2) { gs.x = -gs.len - 0.1; gs.y = 0.16 + Math.random() * 0.68; }
-        const x0 = gs.x * W;
-        const x1 = (gs.x + gs.len) * W;
-        const yBase = gs.y * H;
+        if (gs.x - gs.len > 1.2) { gs.x = -gs.len - 0.1; gs.y = 0.18 + Math.random() * 0.62; }
+        const x0 = gs.x * W, x1 = (gs.x + gs.len) * W, yBase = gs.y * H;
         const wave = Math.sin(tGlobal * 1.4 + gs.ph) * gs.amp;
-        const wg = ctx.createLinearGradient(x0, yBase, x1, yBase);
-        wg.addColorStop(0, "rgba(255, 246, 230, 0)");
-        wg.addColorStop(0.45, `rgba(255, 242, 220, ${(gs.a * Math.min(1.4, gustWave)).toFixed(3)})`);
-        wg.addColorStop(1, "rgba(255, 246, 230, 0)");
-        ctx.strokeStyle = wg;
+        ctx.globalAlpha = gs.a * Math.min(1.3, gustWave);
+        ctx.strokeStyle = "#fff5e6";
         ctx.lineWidth = gs.lw;
-        ctx.lineCap = "round";
         ctx.beginPath();
         ctx.moveTo(x0, yBase);
         ctx.bezierCurveTo(x0 + (x1 - x0) * 0.35, yBase - wave, x0 + (x1 - x0) * 0.68, yBase + wave * 0.9, x1, yBase - wave * 0.25);
         ctx.stroke();
       }
 
-      // Individual fluttering wildflower petals
       for (const p of petals) {
         p.x += (p.vx + Math.sin(tGlobal * p.swayFrq + p.swayPh) * 0.011) * effDt;
         p.y += (p.vy + Math.cos(tGlobal * (p.swayFrq * 0.85) + p.swayPh) * 0.012) * effDt;
@@ -2183,21 +2491,18 @@
         ctx.restore();
       }
 
-      // Golden luminous pollen motes
+      ctx.fillStyle = "#fde68a";
       for (const m of motes) {
         m.x += m.vx * effDt;
         m.y += (m.vy + Math.sin(tGlobal * m.sp + m.ph) * 0.008) * effDt;
         if (m.x > 1.04) m.x = -0.03;
         if (m.y < 0.36) { m.y = 0.98; m.x = Math.random(); }
-        const pulse = 0.30 + 0.65 * (0.5 + 0.5 * Math.sin(tGlobal * m.sp * 1.3 + m.ph));
-        ctx.globalAlpha = pulse;
-        ctx.fillStyle = "#fde68a";
+        ctx.globalAlpha = 0.30 + 0.62 * (0.5 + 0.5 * Math.sin(tGlobal * m.sp * 1.3 + m.ph));
         ctx.beginPath();
         ctx.arc(m.x * W, m.y * H, m.r, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
-      requestAnimationFrame(draw);
     };
     requestAnimationFrame(draw);
   }
@@ -2205,21 +2510,15 @@
     initWallpaperAtmosphereFX();
     const wp = document.getElementById("live-wallpaper-video");
     if (!wp) return;
-    let rampedOnce = false;
-    const triggerInitialRamp = () => {
-      if (rampedOnce) { ensureLiveWallpaperPlaying(); return; }
-      if (wp.readyState >= 2) { rampedOnce = true; runWallpaperCinemaRamp(); }
-      else ensureLiveWallpaperPlaying();
-    };
-    triggerInitialRamp();
-    wp.addEventListener("loadeddata", triggerInitialRamp);
-    wp.addEventListener("canplay", triggerInitialRamp);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) ensureLiveWallpaperPlaying({ ramp: true }); });
-    window.addEventListener("pageshow", () => ensureLiveWallpaperPlaying({ ramp: true }));
+    // Steady 1.5x outside Why — strictly reserve the fast->slow ramp for Why entry synced with No Cap!
+    ensureLiveWallpaperPlaying({ ramp: false });
+    wp.addEventListener("loadeddata", () => ensureLiveWallpaperPlaying({ ramp: false }));
+    wp.addEventListener("canplay", () => ensureLiveWallpaperPlaying({ ramp: false }));
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) ensureLiveWallpaperPlaying({ ramp: false }); });
+    window.addEventListener("pageshow", () => ensureLiveWallpaperPlaying({ ramp: false }));
     const wakeWp = () => {
-      ensureLiveWallpaperPlaying();
+      ensureLiveWallpaperPlaying({ ramp: false });
       if (!wp.paused) {
-        if (!rampedOnce) { rampedOnce = true; runWallpaperCinemaRamp(); }
         document.removeEventListener("pointerdown", wakeWp, true);
         document.removeEventListener("touchstart", wakeWp, true);
       }
@@ -3711,6 +4010,7 @@
       showToast("Wait for No Cap to finish first ♥");
       return;
     }
+    if (!detailChapterId && state.activeTab && state.activeTab !== tab && !opts.fromHistory) saveCurrentTabScroll(state.activeTab);
     if (state.activeTab === "why" && tab !== "why") leaveWhy();
     detailChapterId = null; state.activeTab = tab; saveState();
     document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
@@ -3723,6 +4023,7 @@
   }
   function renderAllViews() {
     renderedTabs.clear();
+    if (detailChapterId) renderChapterDetail();
     if (TAB_RENDERERS[state.activeTab]) ensureTabRendered(state.activeTab);
     scheduleStagedTabHydration();
   }
@@ -3754,9 +4055,14 @@
       showToast("Just wait till the No Cap intro gets over — then only you can go back ♥");
       return;
     }
-    const r = parseRouteFromState(e.state, true);
+    const r = parseRouteFromState(e.state, false);
     if (r.chId) openChapter(r.chId, r.tab, null, { fromHistory: true });
-    else switchTab(r.tab || "today", { fromHistory: true, scrollTop: false });
+    else {
+      const targetTab = r.tab || "today";
+      switchTab(targetTab, { fromHistory: true, scrollTop: false });
+      const sy = getSavedTabScroll(targetTab);
+      if (sy > 0) requestAnimationFrame(() => window.scrollTo(0, sy));
+    }
   });
   document.getElementById("brand-home")?.addEventListener("click", () => switchTab("today"));
   document.getElementById("brand-home")?.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") switchTab("today"); });

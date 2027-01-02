@@ -136,6 +136,8 @@ body {
   transform: translate3d(0, 0, 0);
 }
 .wallpaper-layer.is-bg-ready .wallpaper-fx-canvas { opacity: 1; }
+body:not(.why-active):not([data-glass="raw"]) .wallpaper-fx-canvas { opacity: 0 !important; }
+body.is-scrolling .wallpaper-fx-canvas { opacity: 0.15; }
 @media (max-width: 760px) {
   .wallpaper-poster { display: none; }
   .wallpaper-portrait-bg { display: block; z-index: 0; }
@@ -620,7 +622,7 @@ body[data-glass="raw"] .week-mini-row {
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 
 /* ==================== JOURNEY ==================== */
-.journey-volume { border-radius: var(--radius-xl); padding: 20px; margin-bottom: 16px; }
+.journey-volume { border-radius: var(--radius-xl); padding: 20px; margin-bottom: 16px; content-visibility: auto; contain-intrinsic-size: auto 380px; }
 .journey-vol-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 15px; }
 .journey-vol-left { display: flex; align-items: center; gap: 11px; }
 .journey-vol-left h3 { margin: 0; font-size: 18px; font-weight: 780; }
@@ -2147,3 +2149,84 @@ html.needs-cinema-load .cinema-loader,
   border-color: rgba(251, 191, 36, 0.38);
   color: #fde68a;
 }
+
+/* ==================== +1h Daily Memory & Speed (WPME + Calc + Formulas) ==================== */
+.week-day-group { content-visibility: auto; contain-intrinsic-size: auto 190px; }
+.habit-cycle-card { border-radius: var(--radius-xl); padding: 20px; margin-top: 14px; }
+.wpme-head-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wpme-prog-bar { height: 7px; border-radius: 99px; background: rgba(255, 240, 224, 0.14); overflow: hidden; margin: 10px 0 12px; }
+.wpme-prog-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #fb923c, #fbbf24, #34d399); transition: width 0.35s var(--spring); }
+.wpme-sess-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.wpme-sess-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 13px; border-radius: var(--radius-md);
+  background: rgba(255, 244, 232, 0.08); border: 1px solid rgba(255, 240, 224, 0.18);
+  transition: transform 200ms var(--spring), border-color 180ms ease, background-color 180ms ease;
+}
+.wpme-sess-row.is-done { background: rgba(52, 211, 153, 0.16); border-color: rgba(110, 231, 183, 0.44); }
+.wpme-sess-info { min-width: 0; }
+.wpme-sess-info strong { display: block; font-size: 13px; font-weight: 760; }
+.wpme-sess-info small { display: block; font-size: 11px; color: var(--text-tertiary); margin-top: 1px; }
+.wpme-pg-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 9px 12px; border-radius: var(--radius-md);
+  background: rgba(14, 9, 13, 0.28); border: 1px solid rgba(255, 240, 224, 0.14);
+  margin-bottom: 12px; font-size: 12px;
+}
+.wpme-pg-step { display: inline-flex; align-items: center; gap: 6px; }
+.wpme-pg-step button {
+  width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(255, 240, 224, 0.26);
+  background: rgba(255, 240, 224, 0.10); color: #fffaf4; cursor: pointer; font-weight: 800; display: grid; place-items: center;
+}
+.habit-drills-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; }
+.habit-drill-btn {
+  appearance: none; text-align: left; cursor: pointer; font-family: inherit;
+  padding: 11px 13px; border-radius: var(--radius-md);
+  background: rgba(255, 244, 232, 0.08); border: 1px solid rgba(255, 240, 224, 0.18);
+  color: var(--text-primary); display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  transition: transform 200ms var(--spring), border-color 180ms ease, background-color 180ms ease;
+}
+.habit-drill-btn.is-done { background: rgba(52, 211, 153, 0.18); border-color: rgba(110, 231, 183, 0.48); }
+.habit-drill-btn strong { display: block; font-size: 12.5px; font-weight: 760; }
+.habit-drill-btn small { display: block; font-size: 10.5px; color: var(--text-tertiary); margin-top: 2px; }
+.habit-drill-tick {
+  width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0;
+  border: 1.5px solid rgba(255, 240, 224, 0.34); display: grid; place-items: center;
+  font-size: 12px; font-weight: 850;
+}
+.habit-drill-btn.is-done .habit-drill-tick { background: #34d399; border-color: #6ee7b7; color: #05251a; }
+@media (max-width: 680px) { .habit-drills-grid { grid-template-columns: 1fr; } }
+
+/* WPME Chapters Mode Toggle + Interactive Pass Table */
+.chapters-mode-switch {
+  display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px;
+  background: rgba(14, 9, 13, 0.36); border: 1px solid rgba(255, 240, 224, 0.20);
+}
+.chapters-mode-switch button {
+  appearance: none; border: 0; background: transparent; color: var(--text-secondary);
+  font-family: inherit; font-size: 12px; font-weight: 760; padding: 7px 13px; border-radius: 10px; cursor: pointer;
+}
+.chapters-mode-switch button.is-active {
+  background: rgba(251, 146, 60, 0.28); color: #fffaf4; border: 1px solid rgba(251, 146, 60, 0.56);
+}
+.wpme-pass-pills { display: flex; gap: 6px; flex-wrap: nowrap; }
+.wpme-pass-btn {
+  appearance: none; border: 1px solid rgba(255, 240, 224, 0.26);
+  background: rgba(255, 240, 224, 0.08); color: var(--text-primary);
+  font-family: inherit; font-size: 11px; font-weight: 800; padding: 4px 10px; border-radius: 99px; cursor: pointer;
+  white-space: nowrap;
+}
+.wpme-pass-btn.is-done {
+  background: rgba(52, 211, 153, 0.22); border-color: rgba(110, 231, 183, 0.52); color: #d1fae5;
+}
+.wpme-pass-btn.is-na {
+  opacity: 0.38; cursor: default; border-style: dashed;
+}
+.wpme-summary-strip {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 11px; margin-bottom: 14px;
+}
+.wpme-kpi { padding: 13px 15px; border-radius: var(--radius-lg); }
+.wpme-kpi span { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-tertiary); font-weight: 760; }
+.wpme-kpi strong { display: block; font-size: 20px; font-weight: 850; margin: 3px 0 1px; color: #fde68a; }
+.wpme-kpi small { display: block; font-size: 11px; color: var(--text-secondary); }
+@media (max-width: 780px) { .wpme-summary-strip { grid-template-columns: repeat(2, 1fr); } }

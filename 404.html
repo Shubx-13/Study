@@ -5,7 +5,7 @@
   <title>IIM Indore 2027</title>
   <script>
     (function () {
-      var p = location.pathname;
+      var p = location.pathname + location.search;
       if (/^\/Study\/.+/i.test(p)) {
         try { sessionStorage.setItem("study_deep_path", p); } catch (e) {}
         location.replace("/Study/");
